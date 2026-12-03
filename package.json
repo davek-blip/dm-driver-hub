@@ -1,0 +1,9 @@
+{
+  "name": "dmf-driver-hub",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Dutch Meadows Driver Hub: routes, driver files and alerts",
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

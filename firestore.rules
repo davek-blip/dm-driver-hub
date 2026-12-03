@@ -1,0 +1,88 @@
+rules_version = '2';
+
+// Dutch Meadows Driver Hub
+// Office: Dave (by email below) plus anyone the office adds as an office user.
+// Drivers: see and update only their own routes, profile and documents.
+// The Netlify functions use a service account and are not limited by these rules.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    function isOwner() {
+      return signedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() in ['davek@dutchmeadowsfarm.com'];
+    }
+
+    function hasUser() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isOffice() {
+      return isOwner() || (hasUser() && me().role == 'office' && me().active == true);
+    }
+    function isDriver() {
+      return hasUser() && me().role == 'driver' && me().active == true;
+    }
+    function myDriverId() { return me().driverId; }
+
+    // Locations, templates, driver names and settings
+    match /pickupScheduler/{docId} {
+      allow read: if isOffice() || isDriver();
+      allow write: if isOffice();
+    }
+
+    // Dated route schedules
+    match /pickupSchedules/{scheduleId} {
+      allow read: if isOffice()
+        || (isDriver() && resource.data.driverId == myDriverId());
+      allow create, delete: if isOffice();
+      // Drivers may only tap Completed on their own routes
+      allow update: if isOffice()
+        || (isDriver()
+            && resource.data.driverId == myDriverId()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stops', 'updatedAt'])
+            && request.resource.data.stops.size() == resource.data.stops.size());
+    }
+
+    // Driver contact details (phone, email, emergency contact)
+    match /driverProfiles/{driverId} {
+      allow read: if isOffice() || (isDriver() && myDriverId() == driverId);
+      allow write: if isOffice();
+    }
+
+    // Driver documents: the details, with the file split into pieces underneath
+    match /driverDocs/{docId} {
+      allow read: if isOffice()
+        || (isDriver() && resource.data.driverId == myDriverId());
+      allow create: if isOffice()
+        || (isDriver()
+            && request.resource.data.driverId == myDriverId()
+            && request.resource.data.uploadedBy == request.auth.uid);
+      allow update, delete: if isOffice();
+
+      match /chunks/{n} {
+        allow read: if isOffice()
+          || (isDriver() && get(/databases/$(database)/documents/driverDocs/$(docId)).data.driverId == myDriverId());
+        allow create: if isOffice()
+          || (isDriver() && getAfter(/databases/$(database)/documents/driverDocs/$(docId)).data.driverId == myDriverId());
+        allow delete: if isOffice();
+      }
+    }
+
+    // Logins: who is office and which driver a login belongs to (written by the server)
+    match /users/{uid} {
+      allow read: if isOffice() || (signedIn() && request.auth.uid == uid);
+      allow write: if false;
+    }
+
+    // Everything else stays locked
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

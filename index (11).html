@@ -1,0 +1,1597 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Driver Hub | Dutch Meadows</title>
+<meta name="theme-color" content="#8F293A">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" id="appTitle" content="DM Hub">
+<link rel="icon" type="image/png" href="icons/favicon-64.png">
+<link rel="manifest" id="manifestLink" href="manifest.webmanifest">
+<link rel="apple-touch-icon" id="appleIcon" href="icons/app-apple-180.png">
+<script>
+  /* Drivers who open the ?driver link install their own "DM Driver" app that opens to the driver page */
+  if (new URLSearchParams(location.search).has("driver")) {
+    document.getElementById("manifestLink").href = "driver.webmanifest";
+    document.getElementById("appleIcon").href = "icons/driver-apple-180.png";
+    document.getElementById("appTitle").content = "DM Hub";
+  }
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --brand:#8F293A; --brand-dark:#6e1f2c; --brand-soft:#f6e9eb;
+    --ink:#22201f; --muted:#6b6560; --line:#e4dfda; --bg:#faf8f5; --card:#fff;
+    --ok:#2f7d4a; --ok-soft:#e7f3eb; --late:#b3261e; --late-soft:#fbe9e7; --warn:#9a6700;
+    --radius:10px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 "Source Sans 3",system-ui,sans-serif}
+  button,input,select,textarea{font:inherit;color:inherit}
+  header{background:var(--brand);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;font-weight:700;letter-spacing:.2px}
+  header h1 small{font-weight:400;opacity:.8;margin-left:6px}
+  nav{display:flex;gap:4px;flex-wrap:wrap}
+  nav button{background:transparent;border:0;color:#fff;opacity:.8;padding:6px 12px;border-radius:999px;cursor:pointer}
+  nav button.on{background:rgba(255,255,255,.18);opacity:1;font-weight:600}
+  .mode{margin-left:auto;font-size:12px;opacity:.85}
+  main{max-width:1200px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:16px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .spacer{flex:1}
+  h2{font-size:20px;margin:0}
+  h3{font-size:16px;margin:0 0 8px}
+  .muted{color:var(--muted)}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+  .chip{border:1px solid var(--line);background:#fff;padding:8px 14px;border-radius:999px;cursor:pointer}
+  .chip.on{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark);font-weight:600}
+  .btn{border:1px solid var(--line);background:#fff;padding:7px 12px;border-radius:8px;cursor:pointer;white-space:nowrap}
+  .btn:hover{border-color:#cfc7bf}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:#fff}
+  .btn.primary:hover{background:var(--brand-dark)}
+  .btn.danger{color:var(--late)}
+  .btn.sm{padding:3px 8px;font-size:13px}
+  a.btn{text-decoration:none;color:var(--ink);display:inline-block}
+  .icon{border:0;background:transparent;cursor:pointer;padding:4px 6px;border-radius:6px;color:var(--muted)}
+  .icon:hover{background:#f0ece8;color:var(--ink)}
+  .tbl-wrap{overflow-x:auto}
+  table{width:100%;border-collapse:collapse}
+  th{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);text-align:left;padding:6px;border-bottom:1px solid var(--line);font-weight:600;white-space:nowrap}
+  td{padding:4px 6px;border-bottom:1px solid #f0ece8;vertical-align:middle}
+  .sched{font-weight:600;font-variant-numeric:tabular-nums;padding:5px 6px;display:inline-block;min-width:110px}
+  td.num{color:var(--muted);width:52px;white-space:nowrap;text-align:right}
+  .handle{cursor:grab;touch-action:none;user-select:none;display:inline-block;padding:6px 6px 6px 2px;margin-right:2px;color:#b5ada6;font-size:16px;line-height:1}
+  .handle:hover{color:var(--brand)}
+  tr.dragging{opacity:.4}
+  tr.drop-before td{box-shadow:inset 0 3px 0 var(--brand)}
+  tr.drop-after td{box-shadow:inset 0 -3px 0 var(--brand)}
+  body.is-dragging,body.is-dragging *{cursor:grabbing!important;user-select:none}
+  .tag.oneoff{background:#efe6f7;color:#5b2a86}
+  .chip-drv{display:block;font-size:11px;color:var(--muted);font-weight:400;margin-top:1px}
+  .chip{text-align:left;line-height:1.25}
+  .chip.add{border-style:dashed;color:var(--brand);font-weight:600;align-self:center}
+  .drv-name{flex:1;border:1px solid transparent;background:transparent;padding:6px 8px;border-radius:6px;font-weight:600;font-size:16px}
+  .drv-name:hover,.drv-name:focus{border-color:var(--line);outline:none;background:#fff}
+  .modal label.f input,.modal label.f select{width:100%;max-width:none;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  td.freq{min-width:150px}
+  td.freq select{font-size:13px}
+  td.freq select.freq-on{color:var(--brand);font-weight:600}
+  .next-due{display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);padding-left:6px}
+  .next-due select{width:auto;padding:2px 4px}
+  .skip-note{background:#f3efe9;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:14px;margin-bottom:12px}
+  .drv-phone{width:170px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
+  .change-note{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;background:#fff8e6;border:1px solid #f1dfae;color:#5c4400;padding:8px 12px;border-radius:8px;font-size:14px;margin-bottom:12px}
+  .text-sent{font-size:13px;color:var(--ok);background:var(--ok-soft);padding:2px 8px;border-radius:999px}
+  .wk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-right:16px}
+  .wk-label{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600}
+  td input,td select{width:100%;border:1px solid transparent;background:transparent;padding:5px 6px;border-radius:6px}
+  td input:hover,td select:hover{border-color:var(--line)}
+  td input:focus,td select:focus{outline:none;border-color:var(--brand);background:#fff}
+  input.time{min-width:110px}
+  input.drive{width:64px;text-align:right}
+  .est{white-space:nowrap;font-variant-numeric:tabular-nums}
+  .tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:999px;margin-left:4px;font-weight:600}
+  .tag.late{background:var(--late-soft);color:var(--late)}
+  .tag.ok{background:var(--ok-soft);color:var(--ok)}
+  .stamp{font-variant-numeric:tabular-nums;white-space:nowrap}
+  .addr{font-size:12px;color:var(--muted);padding-left:6px}
+  .summary{display:flex;gap:24px;flex-wrap:wrap;margin:12px 0 0;font-size:14px}
+  .summary b{font-size:16px}
+  label.f{display:block;margin-bottom:12px}
+  label.f span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
+  label.f input[type=text],label.f input[type=number],label.f input[type=password],label.f input[type=date],label.f select{width:100%;max-width:420px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  .note{background:#fff8e6;border:1px solid #f1dfae;color:#5c4400;padding:10px 12px;border-radius:8px;font-size:14px;margin-bottom:12px}
+  .empty{padding:24px;text-align:center;color:var(--muted)}
+  .list-item{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid #f0ece8}
+  .list-item:last-child{border-bottom:0}
+  #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#2b2826;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50;max-width:90vw}
+  #toast.show{opacity:1}
+
+  /* Driver mode */
+  .driver{position:fixed;inset:0;background:var(--bg);z-index:40;overflow:auto}
+  .driver-head{position:sticky;top:0;background:var(--brand);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px;z-index:2}
+  .driver-head h2{font-size:18px}
+  .driver-head .btn{margin-left:auto;color:var(--ink)}
+  .dstop{background:#fff;border:1px solid var(--line);border-radius:12px;margin:12px 16px;padding:14px}
+  .dstop.current{border:2px solid var(--brand);box-shadow:0 2px 10px rgba(143,41,58,.12)}
+  .dstop.done{opacity:.55}
+  .dstop .top{display:flex;align-items:baseline;gap:10px}
+  .dstop .n{font-weight:700;color:var(--brand)}
+  .dstop .name{font-size:18px;font-weight:700;flex:1}
+  .dstop .time{font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+  .dstop .meta{color:var(--muted);font-size:14px;margin:4px 0 0}
+  .dstop .notes{background:var(--brand-soft);color:var(--brand-dark);padding:6px 10px;border-radius:8px;margin-top:8px;font-weight:600}
+  .dbtns{display:flex;gap:8px;margin-top:12px}
+  .dbtns button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-size:16px;font-weight:600;cursor:pointer}
+  .dbtns button.go{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .dbtns button.todo{color:var(--brand);border-color:var(--brand)}
+  .dbtns button.stamped{background:var(--ok-soft);color:var(--ok);border-color:#bfdcc8}
+  .dbtns a{flex:0 0 auto;padding:12px 14px;border-radius:10px;border:1px solid var(--line);text-decoration:none;color:var(--ink);font-weight:600}
+
+  body.driver-only nav,body.driver-only .mode{display:none}
+  .dhome{max-width:520px;margin:0 auto}
+  .dpick{display:flex;align-items:center;justify-content:space-between;width:100%;padding:16px;margin-bottom:10px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:18px;font-weight:600;cursor:pointer;text-align:left}
+  .dpick.today{border:2px solid var(--brand)}
+  .access{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin-top:8px}
+  .access .qr{width:220px;height:220px;border:1px solid var(--line);border-radius:10px;padding:8px;background:#fff}
+  .access .qr svg{width:100%;height:100%;display:block}
+  .access .link{font-weight:600;word-break:break-all;margin:2px 0 8px}
+  .install-btn{background:#fff;color:var(--brand);border:0;border-radius:999px;padding:6px 14px;font-weight:700;cursor:pointer}
+  .driver-head .install-btn{margin-left:auto}
+  .driver-head .install-btn + .btn{margin-left:0}
+  .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:60;display:flex;align-items:flex-end;justify-content:center;padding:16px}
+  .modal{background:#fff;border-radius:16px;padding:20px;max-width:420px;width:100%;margin-bottom:env(safe-area-inset-bottom)}
+  .modal h3{margin:0 0 8px;font-size:18px}
+  .modal ol{padding-left:20px;margin:8px 0 16px;line-height:1.6}
+  header{padding-top:max(12px,env(safe-area-inset-top))}
+  .driver-head{padding-top:max(14px,env(safe-area-inset-top))}
+  #gate{position:fixed;inset:0;background:var(--bg);z-index:70;display:flex;align-items:center;justify-content:center;padding:16px}
+  #gate[hidden]{display:none}
+  body.gated header,body.gated main{display:none}
+  .gate-card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:28px;width:100%;max-width:380px}
+  .gate-card h2{margin:2px 0 18px}
+  .gate-card label.f input{max-width:none}
+  .gate-brand{color:var(--brand);font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:13px}
+  .pill{display:inline-block;font-size:12px;padding:2px 8px;border-radius:999px;font-weight:600;white-space:nowrap}
+  .pill.bad{background:var(--late-soft);color:var(--late)}
+  .pill.warn{background:#fff0c2;color:#7a5200}
+  .pill.soon{background:#fff8e6;color:#7a5200}
+  .pill.ok{background:var(--ok-soft);color:var(--ok)}
+  .pill.none{background:#efebe7;color:var(--muted)}
+  tr.replaced td{opacity:.55}
+  table.docs td,table.roster td{padding:8px 6px}
+  @media (max-width:640px){table.docs .upcol{display:none}}
+  .kind{font-size:14px;margin-right:10px;white-space:nowrap}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .grid2 label.f input{max-width:none}
+  .upload{background:#faf8f5;border:1px dashed #d9d1c8;border-radius:10px;padding:14px}
+  .upload label.f input{max-width:none}
+  button.btn.danger{color:var(--late)}
+  #printArea{display:none}
+  @media print{
+    header,main,#toast,.driver{display:none!important}
+    #printArea{display:block;padding:0;font-size:12pt}
+    #printArea h1{color:var(--brand);font-size:20pt;margin:0}
+    #printArea .sub{margin:2px 0 14px;color:#444}
+    #printArea table{border:1px solid #999}
+    #printArea th,#printArea td{border:1px solid #999;padding:7px 6px;font-size:11pt;color:#000}
+    #printArea th{background:#eee}
+    #printArea table.psched{table-layout:fixed;width:100%}
+    #printArea table.psched th{letter-spacing:0;font-size:9.5pt}
+    #printArea table.psched td{height:44px;vertical-align:middle;overflow-wrap:anywhere}
+    #printArea table.psched td.c{text-align:center}
+    #printArea table.psched td.t{white-space:nowrap;font-weight:600}
+    #printArea table.psched td.n{vertical-align:top;font-size:10.5pt}
+    #printArea .addr{color:#444;font-size:9pt;padding:0}
+    #printArea .pcard{max-width:5.5in;margin:0 auto;text-align:center;border:2px solid var(--brand);border-radius:16px;padding:28px 32px}
+    #printArea .pbrand{color:var(--brand);font-weight:700;letter-spacing:1px;text-transform:uppercase;font-size:11pt}
+    #printArea .pcard h1{color:#000;font-size:22pt;margin:6px 0 4px}
+    #printArea .plead{font-size:12pt;margin:0 0 16px;color:#333}
+    #printArea .pqr{width:3in;height:3in;margin:0 auto}
+    #printArea .pqr svg{width:100%;height:100%;display:block}
+    #printArea .plink{font-size:10pt;color:#444;margin:10px 0 16px;word-break:break-all}
+    #printArea .psteps{text-align:left;font-size:11pt;line-height:1.5;margin:0;padding-left:20px}
+    @page{margin:12mm}
+  }
+  @media (max-width:640px){
+    main{padding:10px}
+    .card{padding:12px}
+    .mode{margin-left:0;width:100%}
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Dutch Meadows <small>Driver Hub</small></h1>
+  <nav id="nav"></nav>
+  <div class="mode" id="modeLabel"></div>
+  <button class="install-btn" id="installBtn" data-act="install" hidden>Install app</button>
+</header>
+
+<div id="gate" hidden></div>
+<main id="app"><div class="empty">Loading…</div></main>
+<div id="driverRoot"></div>
+<div id="printArea"></div>
+<div id="toast"></div>
+
+<!--
+  ================= SETUP =================
+  1) Shared data (Dave + Bob see the same schedules):
+     Paste your Firebase web config below. Leave apiKey empty to run in
+     "this device only" mode (saved in the browser).
+  2) Automatic drive times:
+     Paste a Google Maps Platform API key (Routes API enabled, restricted to
+     your Netlify site) below, or enter it once in Settings inside the app.
+-->
+<script>
+const GOOGLE_MAPS_KEY = ""; // e.g. AIzaSy...
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyD7RG7n9t2wf7jf4eFLN3IzdsEeU7qfv8E",
+  authDomain: "dm-driver-hub.firebaseapp.com",
+  projectId: "dm-driver-hub",
+  storageBucket: "dm-driver-hub.firebasestorage.app",
+  messagingSenderId: "301914202319",
+  appId: "1:301914202319:web:3a390fb8fa1109e0a0d7ba"
+};
+/* Office logins by email (must match firestore.rules) */
+const OWNER_EMAILS = ["davek@dutchmeadowsfarm.com"];
+/* Drivers sign in with a username; it becomes this email behind the scenes */
+const DRIVER_LOGIN_DOMAIN = "drivers.dutchmeadowsfarm.com";
+</script>
+
+<script>
+/* QR Code Generator for JavaScript, (c) 2009 Kazuhiko Arase, MIT license, https://github.com/kazuhikoarase/qrcode-generator */
+var qrcode=function(){var t=function(t,r){var e=t,n=g[r],o=null,i=0,a=null,u=[],f={},c=function(t,r){o=function(t){for(var r=new Array(t),e=0;e<t;e+=1){r[e]=new Array(t);for(var n=0;n<t;n+=1)r[e][n]=null}return r}(i=4*e+17),l(0,0),l(i-7,0),l(0,i-7),s(),h(),d(t,r),e>=7&&v(t),null==a&&(a=p(e,n,u)),w(a,r)},l=function(t,r){for(var e=-1;e<=7;e+=1)if(!(t+e<=-1||i<=t+e))for(var n=-1;n<=7;n+=1)r+n<=-1||i<=r+n||(o[t+e][r+n]=0<=e&&e<=6&&(0==n||6==n)||0<=n&&n<=6&&(0==e||6==e)||2<=e&&e<=4&&2<=n&&n<=4)},h=function(){for(var t=8;t<i-8;t+=1)null==o[t][6]&&(o[t][6]=t%2==0);for(var r=8;r<i-8;r+=1)null==o[6][r]&&(o[6][r]=r%2==0)},s=function(){for(var t=B.getPatternPosition(e),r=0;r<t.length;r+=1)for(var n=0;n<t.length;n+=1){var i=t[r],a=t[n];if(null==o[i][a])for(var u=-2;u<=2;u+=1)for(var f=-2;f<=2;f+=1)o[i+u][a+f]=-2==u||2==u||-2==f||2==f||0==u&&0==f}},v=function(t){for(var r=B.getBCHTypeNumber(e),n=0;n<18;n+=1){var a=!t&&1==(r>>n&1);o[Math.floor(n/3)][n%3+i-8-3]=a}for(n=0;n<18;n+=1){a=!t&&1==(r>>n&1);o[n%3+i-8-3][Math.floor(n/3)]=a}},d=function(t,r){for(var e=n<<3|r,a=B.getBCHTypeInfo(e),u=0;u<15;u+=1){var f=!t&&1==(a>>u&1);u<6?o[u][8]=f:u<8?o[u+1][8]=f:o[i-15+u][8]=f}for(u=0;u<15;u+=1){f=!t&&1==(a>>u&1);u<8?o[8][i-u-1]=f:u<9?o[8][15-u-1+1]=f:o[8][15-u-1]=f}o[i-8][8]=!t},w=function(t,r){for(var e=-1,n=i-1,a=7,u=0,f=B.getMaskFunction(r),c=i-1;c>0;c-=2)for(6==c&&(c-=1);;){for(var g=0;g<2;g+=1)if(null==o[n][c-g]){var l=!1;u<t.length&&(l=1==(t[u]>>>a&1)),f(n,c-g)&&(l=!l),o[n][c-g]=l,-1==(a-=1)&&(u+=1,a=7)}if((n+=e)<0||i<=n){n-=e,e=-e;break}}},p=function(t,r,e){for(var n=A.getRSBlocks(t,r),o=b(),i=0;i<e.length;i+=1){var a=e[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var u=0;for(i=0;i<n.length;i+=1)u+=n[i].dataCount;if(o.getLengthInBits()>8*u)throw"code length overflow. ("+o.getLengthInBits()+">"+8*u+")";for(o.getLengthInBits()+4<=8*u&&o.put(0,4);o.getLengthInBits()%8!=0;)o.putBit(!1);for(;!(o.getLengthInBits()>=8*u||(o.put(236,8),o.getLengthInBits()>=8*u));)o.put(17,8);return function(t,r){for(var e=0,n=0,o=0,i=new Array(r.length),a=new Array(r.length),u=0;u<r.length;u+=1){var f=r[u].dataCount,c=r[u].totalCount-f;n=Math.max(n,f),o=Math.max(o,c),i[u]=new Array(f);for(var g=0;g<i[u].length;g+=1)i[u][g]=255&t.getBuffer()[g+e];e+=f;var l=B.getErrorCorrectPolynomial(c),h=k(i[u],l.getLength()-1).mod(l);for(a[u]=new Array(l.getLength()-1),g=0;g<a[u].length;g+=1){var s=g+h.getLength()-a[u].length;a[u][g]=s>=0?h.getAt(s):0}}var v=0;for(g=0;g<r.length;g+=1)v+=r[g].totalCount;var d=new Array(v),w=0;for(g=0;g<n;g+=1)for(u=0;u<r.length;u+=1)g<i[u].length&&(d[w]=i[u][g],w+=1);for(g=0;g<o;g+=1)for(u=0;u<r.length;u+=1)g<a[u].length&&(d[w]=a[u][g],w+=1);return d}(o,n)};f.addData=function(t,r){var e=null;switch(r=r||"Byte"){case"Numeric":e=M(t);break;case"Alphanumeric":e=x(t);break;case"Byte":e=m(t);break;case"Kanji":e=L(t);break;default:throw"mode:"+r}u.push(e),a=null},f.isDark=function(t,r){if(t<0||i<=t||r<0||i<=r)throw t+","+r;return o[t][r]},f.getModuleCount=function(){return i},f.make=function(){if(e<1){for(var t=1;t<40;t++){for(var r=A.getRSBlocks(t,n),o=b(),i=0;i<u.length;i++){var a=u[i];o.put(a.getMode(),4),o.put(a.getLength(),B.getLengthInBits(a.getMode(),t)),a.write(o)}var g=0;for(i=0;i<r.length;i++)g+=r[i].dataCount;if(o.getLengthInBits()<=8*g)break}e=t}c(!1,function(){for(var t=0,r=0,e=0;e<8;e+=1){c(!0,e);var n=B.getLostPoint(f);(0==e||t>n)&&(t=n,r=e)}return r}())},f.createTableTag=function(t,r){t=t||2;var e="";e+='<table style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: "+(r=void 0===r?4*t:r)+"px;",e+='">',e+="<tbody>";for(var n=0;n<f.getModuleCount();n+=1){e+="<tr>";for(var o=0;o<f.getModuleCount();o+=1)e+='<td style="',e+=" border-width: 0px; border-style: none;",e+=" border-collapse: collapse;",e+=" padding: 0px; margin: 0px;",e+=" width: "+t+"px;",e+=" height: "+t+"px;",e+=" background-color: ",e+=f.isDark(n,o)?"#000000":"#ffffff",e+=";",e+='"/>';e+="</tr>"}return e+="</tbody>",e+="</table>"},f.createSvgTag=function(t,r,e,n){var o={};"object"==typeof arguments[0]&&(t=(o=arguments[0]).cellSize,r=o.margin,e=o.alt,n=o.title),t=t||2,r=void 0===r?4*t:r,(e="string"==typeof e?{text:e}:e||{}).text=e.text||null,e.id=e.text?e.id||"qrcode-description":null,(n="string"==typeof n?{text:n}:n||{}).text=n.text||null,n.id=n.text?n.id||"qrcode-title":null;var i,a,u,c,g=f.getModuleCount()*t+2*r,l="";for(c="l"+t+",0 0,"+t+" -"+t+",0 0,-"+t+"z ",l+='<svg version="1.1" xmlns="http://www.w3.org/2000/svg"',l+=o.scalable?"":' width="'+g+'px" height="'+g+'px"',l+=' viewBox="0 0 '+g+" "+g+'" ',l+=' preserveAspectRatio="xMinYMin meet"',l+=n.text||e.text?' role="img" aria-labelledby="'+y([n.id,e.id].join(" ").trim())+'"':"",l+=">",l+=n.text?'<title id="'+y(n.id)+'">'+y(n.text)+"</title>":"",l+=e.text?'<description id="'+y(e.id)+'">'+y(e.text)+"</description>":"",l+='<rect width="100%" height="100%" fill="white" cx="0" cy="0"/>',l+='<path d="',a=0;a<f.getModuleCount();a+=1)for(u=a*t+r,i=0;i<f.getModuleCount();i+=1)f.isDark(a,i)&&(l+="M"+(i*t+r)+","+u+c);return l+='" stroke="transparent" fill="black"/>',l+="</svg>"},f.createDataURL=function(t,r){t=t||2,r=void 0===r?4*t:r;var e=f.getModuleCount()*t+2*r,n=r,o=e-r;return I(e,e,function(r,e){if(n<=r&&r<o&&n<=e&&e<o){var i=Math.floor((r-n)/t),a=Math.floor((e-n)/t);return f.isDark(a,i)?0:1}return 1})},f.createImgTag=function(t,r,e){t=t||2,r=void 0===r?4*t:r;var n=f.getModuleCount()*t+2*r,o="";return o+="<img",o+=' src="',o+=f.createDataURL(t,r),o+='"',o+=' width="',o+=n,o+='"',o+=' height="',o+=n,o+='"',e&&(o+=' alt="',o+=y(e),o+='"'),o+="/>"};var y=function(t){for(var r="",e=0;e<t.length;e+=1){var n=t.charAt(e);switch(n){case"<":r+="&lt;";break;case">":r+="&gt;";break;case"&":r+="&amp;";break;case'"':r+="&quot;";break;default:r+=n}}return r};return f.createASCII=function(t,r){if((t=t||1)<2)return function(t){t=void 0===t?2:t;var r,e,n,o,i,a=1*f.getModuleCount()+2*t,u=t,c=a-t,g={"██":"█","█ ":"▀"," █":"▄","  ":" "},l={"██":"▀","█ ":"▀"," █":" ","  ":" "},h="";for(r=0;r<a;r+=2){for(n=Math.floor((r-u)/1),o=Math.floor((r+1-u)/1),e=0;e<a;e+=1)i="█",u<=e&&e<c&&u<=r&&r<c&&f.isDark(n,Math.floor((e-u)/1))&&(i=" "),u<=e&&e<c&&u<=r+1&&r+1<c&&f.isDark(o,Math.floor((e-u)/1))?i+=" ":i+="█",h+=t<1&&r+1>=c?l[i]:g[i];h+="\n"}return a%2&&t>0?h.substring(0,h.length-a-1)+Array(a+1).join("▀"):h.substring(0,h.length-1)}(r);t-=1,r=void 0===r?2*t:r;var e,n,o,i,a=f.getModuleCount()*t+2*r,u=r,c=a-r,g=Array(t+1).join("██"),l=Array(t+1).join("  "),h="",s="";for(e=0;e<a;e+=1){for(o=Math.floor((e-u)/t),s="",n=0;n<a;n+=1)i=1,u<=n&&n<c&&u<=e&&e<c&&f.isDark(o,Math.floor((n-u)/t))&&(i=0),s+=i?g:l;for(o=0;o<t;o+=1)h+=s+"\n"}return h.substring(0,h.length-1)},f.renderTo2dContext=function(t,r){r=r||2;for(var e=f.getModuleCount(),n=0;n<e;n++)for(var o=0;o<e;o++)t.fillStyle=f.isDark(n,o)?"black":"white",t.fillRect(n*r,o*r,r,r)},f};t.stringToBytes=(t.stringToBytesFuncs={default:function(t){for(var r=[],e=0;e<t.length;e+=1){var n=t.charCodeAt(e);r.push(255&n)}return r}}).default,t.createStringToBytes=function(t,r){var e=function(){for(var e=S(t),n=function(){var t=e.read();if(-1==t)throw"eof";return t},o=0,i={};;){var a=e.read();if(-1==a)break;var u=n(),f=n()<<8|n();i[String.fromCharCode(a<<8|u)]=f,o+=1}if(o!=r)throw o+" != "+r;return i}(),n="?".charCodeAt(0);return function(t){for(var r=[],o=0;o<t.length;o+=1){var i=t.charCodeAt(o);if(i<128)r.push(i);else{var a=e[t.charAt(o)];"number"==typeof a?(255&a)==a?r.push(a):(r.push(a>>>8),r.push(255&a)):r.push(n)}}return r}};var r,e,n,o,i,a=1,u=2,f=4,c=8,g={L:1,M:0,Q:3,H:2},l=0,h=1,s=2,v=3,d=4,w=5,p=6,y=7,B=(r=[[],[6,18],[6,22],[6,26],[6,30],[6,34],[6,22,38],[6,24,42],[6,26,46],[6,28,50],[6,30,54],[6,32,58],[6,34,62],[6,26,46,66],[6,26,48,70],[6,26,50,74],[6,30,54,78],[6,30,56,82],[6,30,58,86],[6,34,62,90],[6,28,50,72,94],[6,26,50,74,98],[6,30,54,78,102],[6,28,54,80,106],[6,32,58,84,110],[6,30,58,86,114],[6,34,62,90,118],[6,26,50,74,98,122],[6,30,54,78,102,126],[6,26,52,78,104,130],[6,30,56,82,108,134],[6,34,60,86,112,138],[6,30,58,86,114,142],[6,34,62,90,118,146],[6,30,54,78,102,126,150],[6,24,50,76,102,128,154],[6,28,54,80,106,132,158],[6,32,58,84,110,136,162],[6,26,54,82,110,138,166],[6,30,58,86,114,142,170]],e=1335,n=7973,i=function(t){for(var r=0;0!=t;)r+=1,t>>>=1;return r},(o={}).getBCHTypeInfo=function(t){for(var r=t<<10;i(r)-i(e)>=0;)r^=e<<i(r)-i(e);return 21522^(t<<10|r)},o.getBCHTypeNumber=function(t){for(var r=t<<12;i(r)-i(n)>=0;)r^=n<<i(r)-i(n);return t<<12|r},o.getPatternPosition=function(t){return r[t-1]},o.getMaskFunction=function(t){switch(t){case l:return function(t,r){return(t+r)%2==0};case h:return function(t,r){return t%2==0};case s:return function(t,r){return r%3==0};case v:return function(t,r){return(t+r)%3==0};case d:return function(t,r){return(Math.floor(t/2)+Math.floor(r/3))%2==0};case w:return function(t,r){return t*r%2+t*r%3==0};case p:return function(t,r){return(t*r%2+t*r%3)%2==0};case y:return function(t,r){return(t*r%3+(t+r)%2)%2==0};default:throw"bad maskPattern:"+t}},o.getErrorCorrectPolynomial=function(t){for(var r=k([1],0),e=0;e<t;e+=1)r=r.multiply(k([1,C.gexp(e)],0));return r},o.getLengthInBits=function(t,r){if(1<=r&&r<10)switch(t){case a:return 10;case u:return 9;case f:case c:return 8;default:throw"mode:"+t}else if(r<27)switch(t){case a:return 12;case u:return 11;case f:return 16;case c:return 10;default:throw"mode:"+t}else{if(!(r<41))throw"type:"+r;switch(t){case a:return 14;case u:return 13;case f:return 16;case c:return 12;default:throw"mode:"+t}}},o.getLostPoint=function(t){for(var r=t.getModuleCount(),e=0,n=0;n<r;n+=1)for(var o=0;o<r;o+=1){for(var i=0,a=t.isDark(n,o),u=-1;u<=1;u+=1)if(!(n+u<0||r<=n+u))for(var f=-1;f<=1;f+=1)o+f<0||r<=o+f||0==u&&0==f||a==t.isDark(n+u,o+f)&&(i+=1);i>5&&(e+=3+i-5)}for(n=0;n<r-1;n+=1)for(o=0;o<r-1;o+=1){var c=0;t.isDark(n,o)&&(c+=1),t.isDark(n+1,o)&&(c+=1),t.isDark(n,o+1)&&(c+=1),t.isDark(n+1,o+1)&&(c+=1),0!=c&&4!=c||(e+=3)}for(n=0;n<r;n+=1)for(o=0;o<r-6;o+=1)t.isDark(n,o)&&!t.isDark(n,o+1)&&t.isDark(n,o+2)&&t.isDark(n,o+3)&&t.isDark(n,o+4)&&!t.isDark(n,o+5)&&t.isDark(n,o+6)&&(e+=40);for(o=0;o<r;o+=1)for(n=0;n<r-6;n+=1)t.isDark(n,o)&&!t.isDark(n+1,o)&&t.isDark(n+2,o)&&t.isDark(n+3,o)&&t.isDark(n+4,o)&&!t.isDark(n+5,o)&&t.isDark(n+6,o)&&(e+=40);var g=0;for(o=0;o<r;o+=1)for(n=0;n<r;n+=1)t.isDark(n,o)&&(g+=1);return e+=Math.abs(100*g/r/r-50)/5*10},o),C=function(){for(var t=new Array(256),r=new Array(256),e=0;e<8;e+=1)t[e]=1<<e;for(e=8;e<256;e+=1)t[e]=t[e-4]^t[e-5]^t[e-6]^t[e-8];for(e=0;e<255;e+=1)r[t[e]]=e;var n={glog:function(t){if(t<1)throw"glog("+t+")";return r[t]},gexp:function(r){for(;r<0;)r+=255;for(;r>=256;)r-=255;return t[r]}};return n}();function k(t,r){if(void 0===t.length)throw t.length+"/"+r;var e=function(){for(var e=0;e<t.length&&0==t[e];)e+=1;for(var n=new Array(t.length-e+r),o=0;o<t.length-e;o+=1)n[o]=t[o+e];return n}(),n={getAt:function(t){return e[t]},getLength:function(){return e.length},multiply:function(t){for(var r=new Array(n.getLength()+t.getLength()-1),e=0;e<n.getLength();e+=1)for(var o=0;o<t.getLength();o+=1)r[e+o]^=C.gexp(C.glog(n.getAt(e))+C.glog(t.getAt(o)));return k(r,0)},mod:function(t){if(n.getLength()-t.getLength()<0)return n;for(var r=C.glog(n.getAt(0))-C.glog(t.getAt(0)),e=new Array(n.getLength()),o=0;o<n.getLength();o+=1)e[o]=n.getAt(o);for(o=0;o<t.getLength();o+=1)e[o]^=C.gexp(C.glog(t.getAt(o))+r);return k(e,0).mod(t)}};return n}var A=function(){var t=[[1,26,19],[1,26,16],[1,26,13],[1,26,9],[1,44,34],[1,44,28],[1,44,22],[1,44,16],[1,70,55],[1,70,44],[2,35,17],[2,35,13],[1,100,80],[2,50,32],[2,50,24],[4,25,9],[1,134,108],[2,67,43],[2,33,15,2,34,16],[2,33,11,2,34,12],[2,86,68],[4,43,27],[4,43,19],[4,43,15],[2,98,78],[4,49,31],[2,32,14,4,33,15],[4,39,13,1,40,14],[2,121,97],[2,60,38,2,61,39],[4,40,18,2,41,19],[4,40,14,2,41,15],[2,146,116],[3,58,36,2,59,37],[4,36,16,4,37,17],[4,36,12,4,37,13],[2,86,68,2,87,69],[4,69,43,1,70,44],[6,43,19,2,44,20],[6,43,15,2,44,16],[4,101,81],[1,80,50,4,81,51],[4,50,22,4,51,23],[3,36,12,8,37,13],[2,116,92,2,117,93],[6,58,36,2,59,37],[4,46,20,6,47,21],[7,42,14,4,43,15],[4,133,107],[8,59,37,1,60,38],[8,44,20,4,45,21],[12,33,11,4,34,12],[3,145,115,1,146,116],[4,64,40,5,65,41],[11,36,16,5,37,17],[11,36,12,5,37,13],[5,109,87,1,110,88],[5,65,41,5,66,42],[5,54,24,7,55,25],[11,36,12,7,37,13],[5,122,98,1,123,99],[7,73,45,3,74,46],[15,43,19,2,44,20],[3,45,15,13,46,16],[1,135,107,5,136,108],[10,74,46,1,75,47],[1,50,22,15,51,23],[2,42,14,17,43,15],[5,150,120,1,151,121],[9,69,43,4,70,44],[17,50,22,1,51,23],[2,42,14,19,43,15],[3,141,113,4,142,114],[3,70,44,11,71,45],[17,47,21,4,48,22],[9,39,13,16,40,14],[3,135,107,5,136,108],[3,67,41,13,68,42],[15,54,24,5,55,25],[15,43,15,10,44,16],[4,144,116,4,145,117],[17,68,42],[17,50,22,6,51,23],[19,46,16,6,47,17],[2,139,111,7,140,112],[17,74,46],[7,54,24,16,55,25],[34,37,13],[4,151,121,5,152,122],[4,75,47,14,76,48],[11,54,24,14,55,25],[16,45,15,14,46,16],[6,147,117,4,148,118],[6,73,45,14,74,46],[11,54,24,16,55,25],[30,46,16,2,47,17],[8,132,106,4,133,107],[8,75,47,13,76,48],[7,54,24,22,55,25],[22,45,15,13,46,16],[10,142,114,2,143,115],[19,74,46,4,75,47],[28,50,22,6,51,23],[33,46,16,4,47,17],[8,152,122,4,153,123],[22,73,45,3,74,46],[8,53,23,26,54,24],[12,45,15,28,46,16],[3,147,117,10,148,118],[3,73,45,23,74,46],[4,54,24,31,55,25],[11,45,15,31,46,16],[7,146,116,7,147,117],[21,73,45,7,74,46],[1,53,23,37,54,24],[19,45,15,26,46,16],[5,145,115,10,146,116],[19,75,47,10,76,48],[15,54,24,25,55,25],[23,45,15,25,46,16],[13,145,115,3,146,116],[2,74,46,29,75,47],[42,54,24,1,55,25],[23,45,15,28,46,16],[17,145,115],[10,74,46,23,75,47],[10,54,24,35,55,25],[19,45,15,35,46,16],[17,145,115,1,146,116],[14,74,46,21,75,47],[29,54,24,19,55,25],[11,45,15,46,46,16],[13,145,115,6,146,116],[14,74,46,23,75,47],[44,54,24,7,55,25],[59,46,16,1,47,17],[12,151,121,7,152,122],[12,75,47,26,76,48],[39,54,24,14,55,25],[22,45,15,41,46,16],[6,151,121,14,152,122],[6,75,47,34,76,48],[46,54,24,10,55,25],[2,45,15,64,46,16],[17,152,122,4,153,123],[29,74,46,14,75,47],[49,54,24,10,55,25],[24,45,15,46,46,16],[4,152,122,18,153,123],[13,74,46,32,75,47],[48,54,24,14,55,25],[42,45,15,32,46,16],[20,147,117,4,148,118],[40,75,47,7,76,48],[43,54,24,22,55,25],[10,45,15,67,46,16],[19,148,118,6,149,119],[18,75,47,31,76,48],[34,54,24,34,55,25],[20,45,15,61,46,16]],r=function(t,r){var e={};return e.totalCount=t,e.dataCount=r,e},e={};return e.getRSBlocks=function(e,n){var o=function(r,e){switch(e){case g.L:return t[4*(r-1)+0];case g.M:return t[4*(r-1)+1];case g.Q:return t[4*(r-1)+2];case g.H:return t[4*(r-1)+3];default:return}}(e,n);if(void 0===o)throw"bad rs block @ typeNumber:"+e+"/errorCorrectionLevel:"+n;for(var i=o.length/3,a=[],u=0;u<i;u+=1)for(var f=o[3*u+0],c=o[3*u+1],l=o[3*u+2],h=0;h<f;h+=1)a.push(r(c,l));return a},e}(),b=function(){var t=[],r=0,e={getBuffer:function(){return t},getAt:function(r){var e=Math.floor(r/8);return 1==(t[e]>>>7-r%8&1)},put:function(t,r){for(var n=0;n<r;n+=1)e.putBit(1==(t>>>r-n-1&1))},getLengthInBits:function(){return r},putBit:function(e){var n=Math.floor(r/8);t.length<=n&&t.push(0),e&&(t[n]|=128>>>r%8),r+=1}};return e},M=function(t){var r=a,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+2<r.length;)t.put(o(r.substring(n,n+3)),10),n+=3;n<r.length&&(r.length-n==1?t.put(o(r.substring(n,n+1)),4):r.length-n==2&&t.put(o(r.substring(n,n+2)),7))}},o=function(t){for(var r=0,e=0;e<t.length;e+=1)r=10*r+i(t.charAt(e));return r},i=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);throw"illegal char :"+t};return n},x=function(t){var r=u,e=t,n={getMode:function(){return r},getLength:function(t){return e.length},write:function(t){for(var r=e,n=0;n+1<r.length;)t.put(45*o(r.charAt(n))+o(r.charAt(n+1)),11),n+=2;n<r.length&&t.put(o(r.charAt(n)),6)}},o=function(t){if("0"<=t&&t<="9")return t.charCodeAt(0)-"0".charCodeAt(0);if("A"<=t&&t<="Z")return t.charCodeAt(0)-"A".charCodeAt(0)+10;switch(t){case" ":return 36;case"$":return 37;case"%":return 38;case"*":return 39;case"+":return 40;case"-":return 41;case".":return 42;case"/":return 43;case":":return 44;default:throw"illegal char :"+t}};return n},m=function(r){var e=f,n=t.stringToBytes(r),o={getMode:function(){return e},getLength:function(t){return n.length},write:function(t){for(var r=0;r<n.length;r+=1)t.put(n[r],8)}};return o},L=function(r){var e=c,n=t.stringToBytesFuncs.SJIS;if(!n)throw"sjis not supported.";!function(){var t=n("友");if(2!=t.length||38726!=(t[0]<<8|t[1]))throw"sjis not supported."}();var o=n(r),i={getMode:function(){return e},getLength:function(t){return~~(o.length/2)},write:function(t){for(var r=o,e=0;e+1<r.length;){var n=(255&r[e])<<8|255&r[e+1];if(33088<=n&&n<=40956)n-=33088;else{if(!(57408<=n&&n<=60351))throw"illegal char at "+(e+1)+"/"+n;n-=49472}n=192*(n>>>8&255)+(255&n),t.put(n,13),e+=2}if(e<r.length)throw"illegal char at "+(e+1)}};return i},D=function(){var t=[],r={writeByte:function(r){t.push(255&r)},writeShort:function(t){r.writeByte(t),r.writeByte(t>>>8)},writeBytes:function(t,e,n){e=e||0,n=n||t.length;for(var o=0;o<n;o+=1)r.writeByte(t[o+e])},writeString:function(t){for(var e=0;e<t.length;e+=1)r.writeByte(t.charCodeAt(e))},toByteArray:function(){return t},toString:function(){var r="";r+="[";for(var e=0;e<t.length;e+=1)e>0&&(r+=","),r+=t[e];return r+="]"}};return r},S=function(t){var r=t,e=0,n=0,o=0,i={read:function(){for(;o<8;){if(e>=r.length){if(0==o)return-1;throw"unexpected end of file./"+o}var t=r.charAt(e);if(e+=1,"="==t)return o=0,-1;t.match(/^\s$/)||(n=n<<6|a(t.charCodeAt(0)),o+=6)}var i=n>>>o-8&255;return o-=8,i}},a=function(t){if(65<=t&&t<=90)return t-65;if(97<=t&&t<=122)return t-97+26;if(48<=t&&t<=57)return t-48+52;if(43==t)return 62;if(47==t)return 63;throw"c:"+t};return i},I=function(t,r,e){for(var n=function(t,r){var e=t,n=r,o=new Array(t*r),i={setPixel:function(t,r,n){o[r*e+t]=n},write:function(t){t.writeString("GIF87a"),t.writeShort(e),t.writeShort(n),t.writeByte(128),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(0),t.writeByte(255),t.writeByte(255),t.writeByte(255),t.writeString(","),t.writeShort(0),t.writeShort(0),t.writeShort(e),t.writeShort(n),t.writeByte(0);var r=a(2);t.writeByte(2);for(var o=0;r.length-o>255;)t.writeByte(255),t.writeBytes(r,o,255),o+=255;t.writeByte(r.length-o),t.writeBytes(r,o,r.length-o),t.writeByte(0),t.writeString(";")}},a=function(t){for(var r=1<<t,e=1+(1<<t),n=t+1,i=u(),a=0;a<r;a+=1)i.add(String.fromCharCode(a));i.add(String.fromCharCode(r)),i.add(String.fromCharCode(e));var f,c,g,l=D(),h=(f=l,c=0,g=0,{write:function(t,r){if(t>>>r!=0)throw"length over";for(;c+r>=8;)f.writeByte(255&(t<<c|g)),r-=8-c,t>>>=8-c,g=0,c=0;g|=t<<c,c+=r},flush:function(){c>0&&f.writeByte(g)}});h.write(r,n);var s=0,v=String.fromCharCode(o[s]);for(s+=1;s<o.length;){var d=String.fromCharCode(o[s]);s+=1,i.contains(v+d)?v+=d:(h.write(i.indexOf(v),n),i.size()<4095&&(i.size()==1<<n&&(n+=1),i.add(v+d)),v=d)}return h.write(i.indexOf(v),n),h.write(e,n),h.flush(),l.toByteArray()},u=function(){var t={},r=0,e={add:function(n){if(e.contains(n))throw"dup key:"+n;t[n]=r,r+=1},size:function(){return r},indexOf:function(r){return t[r]},contains:function(r){return void 0!==t[r]}};return e};return i}(t,r),o=0;o<r;o+=1)for(var i=0;i<t;i+=1)n.setPixel(i,o,e(i,o));var a=D();n.write(a);for(var u=function(){var t=0,r=0,e=0,n="",o={},i=function(t){n+=String.fromCharCode(a(63&t))},a=function(t){if(t<0);else{if(t<26)return 65+t;if(t<52)return t-26+97;if(t<62)return t-52+48;if(62==t)return 43;if(63==t)return 47}throw"n:"+t};return o.writeByte=function(n){for(t=t<<8|255&n,r+=8,e+=1;r>=6;)i(t>>>r-6),r-=6},o.flush=function(){if(r>0&&(i(t<<6-r),t=0,r=0),e%3!=0)for(var o=3-e%3,a=0;a<o;a+=1)n+="="},o.toString=function(){return n},o}(),f=a.toByteArray(),c=0;c<f.length;c+=1)u.writeByte(f[c]);return u.flush(),"data:image/gif;base64,"+u};return t}();qrcode.stringToBytesFuncs["UTF-8"]=function(t){return function(t){for(var r=[],e=0;e<t.length;e++){var n=t.charCodeAt(e);n<128?r.push(n):n<2048?r.push(192|n>>6,128|63&n):n<55296||n>=57344?r.push(224|n>>12,128|n>>6&63,128|63&n):(e++,n=65536+((1023&n)<<10|1023&t.charCodeAt(e)),r.push(240|n>>18,128|n>>12&63,128|n>>6&63,128|63&n))}return r}(t)},function(t){"function"==typeof define&&define.amd?define([],t):"object"==typeof exports&&(module.exports=t())}(function(){return qrcode});
+</script>
+
+<script>
+/* ================= Seed data (from the Dutch Meadows Pickup Schedule sheet) ================= */
+const SEED_LOCATIONS = [
+  ["Depart from Shop","753 Country Lane Paradise Pa 17562",10],
+  ["Walnut Run","284 Walnut Rd, Honey Brook, PA 19344",20],
+  ["Supplee Hollow","971 Dampman Road Honey Brook Pa 19344",20],
+  ["Peaceful Springs (Goat Milk)","212 Brandamore Rd Honey Brook Pa 19344",20],
+  ["Dave Fisher's eggs","436 Churchtown Rd Honey Brook Pa 19344",10],
+  ["Solly's Eggs","539 Short Rd Paradise Pa 17562",10],
+  ["Amy Zook","69 Williams Run Road Christiana Pa 17509",20],
+  ["Eggs from Stevie","822 Hoover Road Kinzers Pa 17535",20],
+  ["Jonathon (Produce)","178 Fairmount Rd Kirkwood Pa 17536",20],
+  ["Willow View Wholesome Foods","2810 Shiprock Road Willow Street Pa 17584",10],
+  ["Return to shop fully fueled!","753 Country Lane Paradise Pa 17562",10],
+  ["Hidden Acres","751 Sawmill Road Cochranville Pa 19330",10],
+  ["Harmony Acres","557 Amish Road Gap Pa 17527",30],
+  ["Jesse (Cheese)","3568 Scenic Road Gordonville Pa 17529",30],
+  ["Drop at Dutch Meadows","753 Country Lane Paradise Pa 17562",15],
+  ["Nickle Mine Health Foods","2123 Mine Rd, Paradise, PA 17562",15],
+  ["Bread and Butter Pickles","91 White Rock Rd Kirkwood Pa 17536",10],
+  ["BJ'S Raw Pet Food","1518 Millport Road Lancaster, PA 17602",10],
+  ["Buffalo Valley","114 Pumping Station Rd, Quarryville, PA 17566",10],
+  ["Singing Creek Farm","349 School Lane Rd Gap Pa 17527",10],
+  ["Chips","120 Mt Pleasant Rd, Paradise, PA 17562",10],
+  ["Beilers Heritage Acres","124 Hershey Church Road, Kinzers, PA 17535",10]
+];
+const SEED_TEMPLATES = [
+  {key:"mon", name:"Bob's Monday Pickup", weekday:1, stops:[
+    ["Depart from Shop","09:00",""],
+    ["Peaceful Springs (Goat Milk)","09:45","Take a skid of crates"],
+    ["Harmony Acres","10:30","Take a skid of crates"],
+    ["Drop at Dutch Meadows","11:15",""],
+    ["Jonathon (Produce)","12:00",""],
+    ["Drop at Dutch Meadows","13:00",""],
+    ["Jesse (Cheese)","13:45",""],
+    ["Willow View Wholesome Foods","15:00",""],
+    ["Return to shop fully fueled!","15:45",""]
+  ]},
+  {key:"tue", name:"Bob's Tuesday Pickup", weekday:2, stops:[
+    ["Depart from Shop","09:30",""],
+    ["Walnut Run","10:15",""],
+    ["Supplee Hollow","10:45",""],
+    ["Peaceful Springs (Goat Milk)","11:15",""],
+    ["Drop at Dutch Meadows","12:15",""],
+    ["Solly's Eggs","12:30",""],
+    ["Amy Zook","12:45",""],
+    ["Dave Fisher's eggs","13:30",""],
+    ["Eggs from Stevie","14:00",""],
+    ["Jonathon (Produce)","15:00",""],
+    ["Chips","15:45",""],
+    ["Return to shop fully fueled!","",""]
+  ]}
+];
+const DAY_NAMES = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+
+function uid(){ return Math.random().toString(36).slice(2,10); }
+
+function buildSeedConfig(){
+  const locations = SEED_LOCATIONS.map(([name,address,onSite])=>({id:uid(),name,address,onSite}));
+  const byName = n => locations.find(l=>l.name===n)?.id || "";
+  const templates = SEED_TEMPLATES.map(t=>({
+    id:t.key, name:t.name, weekday:t.weekday, active:true,
+    driverId:"bob",
+    stops:t.stops.map(([n,time,notes])=>({loc:byName(n),time,notes}))
+  }));
+  return {
+    version:1,
+    locations, templates,
+    drivers:[{id:"bob",name:"Bob"}],
+    settings:{mapsKey:"", factor:1.30, roundTo:15, siteUrl:"", showArrived:true, autoText:false, textLeadMin:120, changeTexts:true, alertPhones:[], alertDays:[60,30,7], alertDriver:false},
+    driveCache:{}
+  };
+}
+
+/* ================= Storage: Firebase with logins ================= */
+const Store = (()=>{
+  const useFirebase = true;
+  let db=null, auth=null, onData=()=>{}, saveTimer=null, pendingCfg=null, unsubs=[];
+  function loadScript(src){ return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Could not load "+src));document.head.appendChild(s);}); }
+  function stopListening(){ unsubs.forEach(u=>{ try{u();}catch(e){} }); unsubs=[]; }
+
+  async function init(cb){
+    onData=cb;
+    if(!FIREBASE_CONFIG.apiKey) throw new Error("Firebase isn't set up yet. Paste the new project's web config into FIREBASE_CONFIG in index.html.");
+    if(!window.firebase){
+      const v="10.12.2";
+      await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-app-compat.js`);
+      await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-auth-compat.js`);
+      await loadScript(`https://www.gstatic.com/firebasejs/${v}/firebase-firestore-compat.js`);
+    }
+    firebase.initializeApp(FIREBASE_CONFIG);
+    db=firebase.firestore(); auth=firebase.auth();
+    auth.onAuthStateChanged(user=>{ stopListening(); startFor(user).catch(err=>showGate("error",err.message)); });
+  }
+
+  async function startFor(user){
+    if(!user){ Auth.user=null; Auth.role=null; showGate("login"); return; }
+    const email=(user.email||"").toLowerCase();
+    let u=null;
+    try{ const d=await db.collection("users").doc(user.uid).get(); u=d.exists?d.data():null; }catch(e){}
+    let role=null, driverId="";
+    if(OWNER_EMAILS.includes(email)) role="office";
+    else if(u&&u.active===true&&(u.role==="office"||u.role==="driver")){ role=u.role; driverId=u.driverId||""; }
+    if(!role){ showGate("noaccess"); return; }
+    Auth.user=user; Auth.role=role; Auth.driverId=driverId; Auth.name=(u&&u.name)||user.displayName||email;
+    showGate(null);
+
+    let cfg=null, sch=null, first=true;
+    const emit=()=>{ if(cfg&&sch){ onData({config:cfg,schedules:sch,first}); first=false; } };
+    const cfgRef=db.collection("pickupScheduler").doc("config");
+    unsubs.push(cfgRef.onSnapshot(async snap=>{
+      if(snap.metadata.hasPendingWrites && cfg) return;
+      if(!snap.exists){
+        if(role==="office"){ await cfgRef.set(buildSeedConfig()); return; }
+        cfg={locations:[],templates:[],drivers:[],settings:{},driveCache:{}}; emit(); return;
+      }
+      cfg=snap.data(); emit();
+    }, err=>toast("Firebase error: "+err.message)));
+    const schQ = role==="office" ? db.collection("pickupSchedules") : db.collection("pickupSchedules").where("driverId","==",driverId);
+    unsubs.push(schQ.onSnapshot(qs=>{
+      if(qs.metadata.hasPendingWrites && sch) return;
+      sch={}; qs.forEach(d=>sch[d.id]=d.data()); emit();
+    }, err=>toast("Firebase error: "+err.message)));
+    const docsQ = role==="office" ? db.collection("driverDocs") : db.collection("driverDocs").where("driverId","==",driverId);
+    unsubs.push(docsQ.onSnapshot(qs=>{
+      S.docs={}; qs.forEach(d=>{ S.docs[d.id]={id:d.id,...d.data()}; }); if(S.config) softRender();
+    }, err=>toast("Firebase error: "+err.message)));
+    if(role==="office"){
+      unsubs.push(db.collection("driverProfiles").onSnapshot(qs=>{ S.profiles={}; qs.forEach(d=>S.profiles[d.id]=d.data()); if(S.config) softRender(); }));
+      unsubs.push(db.collection("users").onSnapshot(qs=>{ S.users={}; qs.forEach(d=>S.users[d.id]={uid:d.id,...d.data()}); if(S.config) softRender(); }));
+    } else if(driverId){
+      unsubs.push(db.collection("driverProfiles").doc(driverId).onSnapshot(d=>{ S.profiles={}; if(d.exists) S.profiles[driverId]=d.data(); if(S.config) softRender(); }));
+    }
+  }
+
+  function saveConfig(cfg){
+    if(Auth.role!=="office") return;
+    pendingCfg=cfg;
+    clearTimeout(saveTimer);
+    saveTimer=setTimeout(()=>{
+      const c=JSON.parse(JSON.stringify(pendingCfg));
+      db.collection("pickupScheduler").doc("config").set(c).catch(e=>toast("Save failed: "+e.message));
+    },300);
+  }
+  function saveSchedule(s){
+    s.updatedAt=new Date().toISOString();
+    const c=JSON.parse(JSON.stringify(s));
+    return db.collection("pickupSchedules").doc(s.id).set(c).catch(e=>toast("Save failed: "+e.message));
+  }
+  function deleteSchedule(id){ return db.collection("pickupSchedules").doc(id).delete(); }
+  function saveProfile(driverId,data){
+    return db.collection("driverProfiles").doc(driverId).set(data,{merge:true}).catch(e=>toast("Save failed: "+e.message));
+  }
+
+  /* Documents: details in driverDocs/{id}, the file in driverDocs/{id}/chunks/{n} */
+  const CHUNK=900000;
+  async function uploadDoc(meta, base64){
+    const ref=db.collection("driverDocs").doc();
+    const parts=[]; for(let k=0;k<base64.length;k+=CHUNK) parts.push(base64.slice(k,k+CHUNK));
+    const batch=db.batch();
+    batch.set(ref,{...meta, chunks:parts.length, uploadedBy:Auth.user.uid, uploadedByName:Auth.name, uploadedAt:new Date().toISOString()});
+    parts.forEach((p,n)=>batch.set(ref.collection("chunks").doc(String(n)),{n, data:p}));
+    await batch.commit();
+    return ref.id;
+  }
+  async function readDocFile(id){
+    const qs=await db.collection("driverDocs").doc(id).collection("chunks").get();
+    const parts=[]; qs.forEach(d=>parts[d.data().n]=d.data().data);
+    return parts.join("");
+  }
+  async function updateDoc(id,data){ return db.collection("driverDocs").doc(id).update(data); }
+  async function deleteDoc(id){
+    const ref=db.collection("driverDocs").doc(id);
+    const qs=await ref.collection("chunks").get();
+    const batch=db.batch(); qs.forEach(d=>batch.delete(d.ref)); batch.delete(ref);
+    await batch.commit();
+  }
+
+  async function signIn(login,password){
+    let email=String(login||"").trim().toLowerCase();
+    if(email&&!email.includes("@")) email=`${email.replace(/[^a-z0-9._-]/g,"")}@${DRIVER_LOGIN_DOMAIN}`;
+    await auth.signInWithEmailAndPassword(email,password);
+  }
+  function signOut(){ return auth.signOut(); }
+  async function idToken(){ return auth.currentUser ? auth.currentUser.getIdToken() : ""; }
+  return {init, saveConfig, saveSchedule, deleteSchedule, saveProfile, uploadDoc, readDocFile, updateDoc, deleteDoc, signIn, signOut, idToken, useFirebase};
+})();
+
+/* Login screen, no-access screen and errors */
+const Auth={user:null, role:null, driverId:"", name:""};
+function showGate(kind,msg){
+  const g=$("#gate");
+  if(!kind){ g.hidden=true; g.innerHTML=""; document.body.classList.remove("gated"); return; }
+  document.body.classList.add("gated"); g.hidden=false;
+  if(kind==="login") g.innerHTML=`<form class="gate-card" id="loginForm">
+      <div class="gate-brand">Dutch Meadows</div><h2>Driver Hub</h2>
+      <label class="f"><span>Email or username</span><input type="text" id="loginUser" autocomplete="username" autocapitalize="none" required></label>
+      <label class="f"><span>Password</span><input type="password" id="loginPass" autocomplete="current-password" required></label>
+      <button class="btn primary" type="submit" style="width:100%;padding:10px">Sign in</button>
+      <p class="muted" id="loginMsg" style="font-size:14px;min-height:20px;margin:12px 0 0"></p>
+      <p class="muted" style="font-size:13px;margin:4px 0 0">Drivers: use the username and password the office gave you.</p>
+    </form>`;
+  else if(kind==="noaccess") g.innerHTML=`<div class="gate-card"><h2>No access yet</h2><p class="muted">This login isn't set up in the Driver Hub, or it was turned off. Ask the office to check your login.</p><button class="btn" data-act="signOut">Sign out</button></div>`;
+  else g.innerHTML=`<div class="gate-card"><h2>Couldn't start</h2><p class="muted">${esc(msg||"")}</p></div>`;
+}
+document.addEventListener("submit",async e=>{
+  if(e.target.id!=="loginForm") return;
+  e.preventDefault();
+  const msg=$("#loginMsg"); msg.textContent="Signing in…";
+  try{ await Store.signIn($("#loginUser").value,$("#loginPass").value); }
+  catch(err){ msg.textContent=/password|credential|user-not-found|invalid/i.test(err.code||err.message)?"That username or password didn't work.":("Couldn't sign in: "+err.message); }
+});
+
+/* ================= State ================= */
+const S = {
+  config:null, schedules:{},
+  driverMode:false, driverId:"", docs:{}, profiles:{}, users:{},
+  view:"week", selSchedule:null, selTemplate:null, driver:null, histFilter:"all"
+};
+
+/* ================= Helpers ================= */
+const $=sel=>document.querySelector(sel);
+function esc(s){ return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function toast(msg,ms=2600){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"),ms); }
+function pad(n){ return String(n).padStart(2,"0"); }
+function ymd(d){ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; }
+function parseYmd(s){ const [y,m,d]=s.split("-").map(Number); return new Date(y,m-1,d); }
+function todayYmd(){ return ymd(new Date()); }
+function scheduleTitle(dateStr){ const d=parseYmd(dateStr); return `${DAY_NAMES[d.getDay()]} ${pad(d.getMonth()+1)}/${pad(d.getDate())}/${String(d.getFullYear()).slice(2)}`; }
+function toMin(t){ if(!t) return null; const [h,m]=t.split(":").map(Number); return isNaN(h)?null:h*60+(m||0); }
+function fromMin(m){ m=((Math.round(m)%1440)+1440)%1440; return `${pad(Math.floor(m/60))}:${pad(m%60)}`; }
+function fmt12(t){ if(t==null||t==="") return ""; const m=typeof t==="number"?t:toMin(t); if(m==null) return ""; let h=Math.floor(m/60)%24, mm=Math.round(m%60); const ap=h>=12?"PM":"AM"; h=h%12||12; return `${h}:${pad(mm)} ${ap}`; }
+function nowHM(){ const d=new Date(); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+function norm(a){ return String(a||"").toLowerCase().replace(/[^a-z0-9]/g,""); }
+/* ---------- Drivers ---------- */
+function migrateDrivers(){
+  let changed=false;
+  if(!Array.isArray(S.config.drivers)){ S.config.drivers=[{id:"bob",name:"Bob"}]; changed=true; }
+  S.config.templates.forEach(t=>{ if(t.driverId===undefined){ t.driverId=S.config.drivers[0]?.id||""; changed=true; } });
+  if(changed) Store.saveConfig(S.config);
+}
+function driverById(id){ return (S.config.drivers||[]).find(d=>d.id===id); }
+function schedDriverId(s){
+  if(s.driverId!==undefined) return s.driverId;
+  return S.config.templates.find(t=>t.id===s.templateId)?.driverId||"";
+}
+function driverNameOf(s){ return driverById(schedDriverId(s))?.name||""; }
+function driverOptions(sel,blankLabel="Unassigned"){
+  return `<option value="">${blankLabel}</option>`+(S.config.drivers||[]).map(d=>`<option value="${d.id}" ${d.id===sel?"selected":""}>${esc(d.name)}</option>`).join("");
+}
+/* ---------- Route texts (Digivoice, through the Netlify function) ---------- */
+async function callFn(name,payload){
+  if(!location.protocol.startsWith("http")) throw new Error("This only works on the live Netlify site.");
+  const token=await Store.idToken();
+  const r=await fetch("/.netlify/functions/"+name,{method:"POST",headers:{"Content-Type":"application/json","Authorization":"Bearer "+token},body:JSON.stringify(payload)});
+  let j={}; try{ j=await r.json(); }catch(e){ throw new Error(r.status===404?"The server part isn't on the site yet (needs the GitHub deploy).":"Unexpected reply (HTTP "+r.status+")"); }
+  if(!r.ok||j.error) throw new Error(j.error||("HTTP "+r.status));
+  return j;
+}
+function fmtPhone(p){ const d=String(p||"").replace(/\D/g,"").replace(/^1(?=\d{10}$)/,""); return d.length===10?`(${d.slice(0,3)}) ${d.slice(3,6)}-${d.slice(6)}`:String(p||""); }
+function fmtWhen(iso){ const d=new Date(iso); if(isNaN(d)) return ""; return d.toLocaleString("en-US",{month:"numeric",day:"numeric",hour:"numeric",minute:"2-digit"}); }
+async function callTexts(payload){ return callFn("send-route",payload); }
+function textStatus(s){
+  if(!s.lastText?.at) return "";
+  const how=s.lastText.by==="auto"?" (automatic)":s.lastText.by==="change"?" (changes)":"";
+  return `<span class="text-sent">Texted ${esc(s.lastText.to||"")} ${esc(fmtWhen(s.lastText.at))}${how}</span>`;
+}
+/* Stops added or removed since the last text (same rule as the server) */
+function stopChanges(s){
+  if(!s.sentStops) return null;
+  const now=s.stops.slice(1).filter(x=>x&&x.loc).map(x=>x.loc);
+  const left={}; s.sentStops.forEach(x=>{ left[x.loc]=(left[x.loc]||0)+1; });
+  const added=[]; now.forEach(l=>{ if(left[l]>0) left[l]--; else added.push(l); });
+  const still={}; now.forEach(l=>{ still[l]=(still[l]||0)+1; });
+  const removed=[]; s.sentStops.forEach(x=>{ if(still[x.loc]>0) still[x.loc]--; else removed.push(x.loc); });
+  return (added.length||removed.length)?{added,removed}:null;
+}
+function changeNote(s){
+  const c=stopChanges(s); if(!c||isPast(s)) return "";
+  const nm=id=>esc(locById(id)?.name||"a stop");
+  const parts=[...c.added.map(l=>`added ${nm(l)}`),...c.removed.map(l=>`removed ${nm(l)}`)];
+  const auto=S.config.settings.changeTexts!==false;
+  return `<div class="change-note"><span><b>Changed since the last text:</b> ${parts.join(", ")}.${auto?` <span class="muted">The driver gets a change text a few minutes after your last edit.</span>`:""}</span>
+    <button class="btn sm" data-act="textChanges">Text changes now</button></div>`;
+}
+/* ---------- Driver profiles ---------- */
+function profileOf(id){ return S.profiles[id]||{}; }
+function phoneOf(d){ return profileOf(d.id).phone||d.phone||""; }
+function loginFor(driverId){ return Object.values(S.users).find(u=>u.role==="driver"&&u.driverId===driverId); }
+const KINDS=[["pickups","Pickups"],["deliveries","Deliveries"]];
+/* Move contact details out of the shared settings (which drivers can read) into each driver's private profile,
+   and make sure every schedule names its driver (drivers can only load schedules with their id). */
+function migrateProfiles(){
+  if(Auth.role!=="office") return;
+  let cfgChanged=false;
+  (S.config.drivers||[]).forEach(d=>{
+    if(d.phone!==undefined){ if(d.phone&&!profileOf(d.id).phone) Store.saveProfile(d.id,{phone:d.phone}); delete d.phone; cfgChanged=true; }
+    if(d.active===undefined){ d.active=true; cfgChanged=true; }
+    if(!d.kinds){ d.kinds=["pickups"]; cfgChanged=true; }
+  });
+  if(cfgChanged) Store.saveConfig(S.config);
+  Object.values(S.schedules).forEach(sc=>{ if(sc.driverId===undefined){ sc.driverId=schedDriverId(sc)||""; Store.saveSchedule(sc); } });
+}
+
+/* ---------- Driver documents ---------- */
+const DOC_SUGGEST=["Driver's license","DOT medical card","Medical examiner Registry check","Annual MVR review","Driver application","Road test certificate"];
+function docKey(d){ return d.driverId+"|"+norm(d.name); }
+/* Only the newest upload of each document name counts; older ones show as replaced */
+function latestDocs(){
+  const best={};
+  Object.values(S.docs).forEach(d=>{ const k=docKey(d); if(!best[k]||String(d.uploadedAt)>String(best[k].uploadedAt)) best[k]=d; });
+  return best;
+}
+function isReplaced(d){ return latestDocs()[docKey(d)]?.id!==d.id; }
+function daysLeft(d){
+  if(!d.expires) return null;
+  return Math.round((parseYmd(d.expires)-parseYmd(todayYmd()))/864e5);
+}
+function docStatus(d){
+  const n=daysLeft(d);
+  if(n===null) return {cls:"none",rank:4,label:"No expiration"};
+  if(n<0) return {cls:"bad",rank:0,label:`Expired ${-n} day${n===-1?"":"s"} ago`};
+  if(n===0) return {cls:"bad",rank:0,label:"Expires today"};
+  if(n<=30) return {cls:"warn",rank:1,label:`Expires in ${n} day${n===1?"":"s"}`};
+  if(n<=60) return {cls:"soon",rank:2,label:`Expires in ${n} days`};
+  return {cls:"ok",rank:3,label:"Current"};
+}
+function fmtDate(ymdStr){ if(!ymdStr) return ""; const d=parseYmd(ymdStr); return `${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}`; }
+function docsFor(driverId){ return Object.values(S.docs).filter(d=>d.driverId===driverId).sort((a,b)=>(isReplaced(a)-isReplaced(b))||docStatus(a).rank-docStatus(b).rank||String(a.name).localeCompare(b.name)); }
+function worstFor(driverId){
+  const l=Object.values(latestDocs()).filter(d=>d.driverId===driverId);
+  if(!l.length) return null;
+  return l.map(docStatus).sort((a,b)=>a.rank-b.rank)[0];
+}
+function statusPill(st){ return `<span class="pill ${st.cls}">${esc(st.label)}</span>`; }
+function uploadForm(driverId){
+  const names=[...new Set([...DOC_SUGGEST,...Object.values(S.docs).map(d=>d.name)])];
+  return `<div class="upload">
+    <div class="row" style="gap:12px;align-items:flex-end">
+      <label class="f" style="margin:0;flex:2;min-width:200px"><span>Document</span><input type="text" id="upName" list="docNames" placeholder="e.g. DOT medical card"></label>
+      <label class="f" style="margin:0;flex:1;min-width:150px"><span>Expires (leave empty if it doesn't)</span><input type="date" id="upExp"></label>
+    </div>
+    <datalist id="docNames">${names.map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+    <label class="f" style="margin:12px 0"><span>Notes (optional)</span><input type="text" id="upNotes" placeholder="e.g. Restriction: corrective lenses"></label>
+    <div class="row" style="gap:12px">
+      <input type="file" id="upFile" accept="image/*,application/pdf">
+      <div class="spacer"></div>
+      <button class="btn primary" data-act="uploadDoc" data-id="${esc(driverId)}">Upload</button>
+    </div>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">A phone photo or a PDF. Photos are shrunk automatically; PDFs up to about 7 MB.</p>
+  </div>`;
+}
+function docRows(list, {office=false, showDriver=false}={}){
+  if(!list.length) return `<div class="empty">No documents yet.</div>`;
+  return `<div class="tbl-wrap"><table class="docs"><thead><tr>${showDriver?"<th>Driver</th>":""}<th>Document</th><th>Expires</th><th>Status</th><th class="upcol">Uploaded</th><th></th></tr></thead><tbody>
+  ${list.map(d=>{ const rep=isReplaced(d), st=docStatus(d);
+    return `<tr class="${rep?"replaced":""}">
+      ${showDriver?`<td><a href="#" data-act="openFile" data-id="${esc(d.driverId)}">${esc(driverById(d.driverId)?.name||"(removed driver)")}</a></td>`:""}
+      <td><b>${esc(d.name)}</b>${d.notes?`<div class="addr">${esc(d.notes)}</div>`:""}</td>
+      <td class="est">${d.expires?fmtDate(d.expires):"<span class='muted'>None</span>"}</td>
+      <td>${rep?`<span class="pill none">Replaced by newer</span>`:statusPill(st)}</td>
+      <td class="muted upcol" style="font-size:13px">${esc(fmtWhen(d.uploadedAt))}<br>${esc(d.uploadedByName||"")}</td>
+      <td style="white-space:nowrap"><button class="btn sm" data-act="viewDoc" data-id="${d.id}">View</button>
+        ${office?`<button class="icon" data-act="editExp" data-id="${d.id}" title="Change expiration date">✎</button><button class="icon" data-act="delDoc" data-id="${d.id}" title="Delete">✕</button>`:""}</td>
+    </tr>`;}).join("")}
+  </tbody></table></div>`;
+}
+/* Turn a picked file into base64, shrinking photos */
+async function fileToBase64(file){
+  if(file.type.startsWith("image/")&&file.type!=="image/gif"){
+    const url=URL.createObjectURL(file);
+    try{
+      const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=()=>rej(new Error("Couldn't read that photo.")); i.src=url; });
+      const scale=Math.min(1,1800/Math.max(img.naturalWidth,img.naturalHeight));
+      const c=document.createElement("canvas"); c.width=Math.round(img.naturalWidth*scale); c.height=Math.round(img.naturalHeight*scale);
+      c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+      const data=c.toDataURL("image/jpeg",0.82);
+      return {mime:"image/jpeg", base64:data.split(",")[1], fileName:file.name.replace(/\.[^.]+$/,"")+".jpg"};
+    } finally { URL.revokeObjectURL(url); }
+  }
+  if(file.size>7*1024*1024) throw new Error("That file is over 7 MB. Try a smaller PDF or a photo.");
+  const data=await new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=()=>rej(new Error("Couldn't read that file.")); r.readAsDataURL(file); });
+  return {mime:file.type||"application/octet-stream", base64:String(data).split(",")[1], fileName:file.name};
+}
+function isOneOff(s){ return s.kind==="oneoff"; }
+function showArrived(){ return S.config.settings.showArrived!==false; }
+function locById(id){ return S.config.locations.find(l=>l.id===id); }
+
+/* Upcoming date for a weekday, counting today (same as the Apps Script getNextDay) */
+function nextDateFor(weekday){ const d=new Date(); d.setDate(d.getDate()+(7+weekday-d.getDay())%7); return ymd(d); }
+
+/* ================= Drive time + timeline ================= */
+function legKey(a,b){ return norm(a)+"|"+norm(b); }
+function legInfo(a,b){
+  if(!a||!b) return null;
+  if(norm(a)===norm(b)) return {min:0,src:"same"};
+  const c=S.config.driveCache[legKey(a,b)];
+  if(!c) return null;
+  if(c.manual) return {min:c.min,src:"manual"};
+  return {min:Math.round(c.raw*S.config.settings.factor),src:"auto",raw:c.raw};
+}
+/* Schedule times: shop departure + time on site + truck-adjusted drive, rounded up.
+   Each stop's time is when Bob is due there; he leaves after its time on site. */
+function computeTimes(stops){
+  const round=Number(S.config.settings.roundTo)||1;
+  let t=null, prev=null; const times=[]; const missing=[];
+  stops.forEach((s,i)=>{
+    const loc=locById(s.loc);
+    if(i===0){ t=toMin(s.time); prev=loc||null; times.push(s.time); return; }
+    if(!loc){ times.push(""); return; }
+    const leg=prev?legInfo(prev.address,loc.address):null;
+    if(prev&&!leg) missing.push({k:legKey(prev.address,loc.address),a:prev.address,b:loc.address});
+    if(t==null||!prev||!leg){ times.push(""); prev=loc; t=null; return; }
+    const sched=Math.ceil((t+(Number(prev.onSite)||0)+leg.min)/round)*round;
+    times.push(fromMin(sched)); t=sched; prev=loc;
+  });
+  return {times, missing};
+}
+function mapsKey(){ return S.config.settings.mapsKey || GOOGLE_MAPS_KEY; }
+/* Google Routes API: raw driving minutes for one leg (no traffic, like the sheet) */
+async function fetchRouteMinutes(origin,dest){
+  const r=await fetch("https://routes.googleapis.com/directions/v2:computeRoutes",{
+    method:"POST",
+    headers:{"Content-Type":"application/json","X-Goog-Api-Key":mapsKey(),"X-Goog-FieldMask":"routes.duration"},
+    body:JSON.stringify({origin:{address:origin},destination:{address:dest},travelMode:"DRIVE",routingPreference:"TRAFFIC_UNAWARE"})
+  });
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error?.message||("HTTP "+r.status));
+  if(!j.routes?.length||!j.routes[0].duration) throw new Error("No route found");
+  return parseInt(j.routes[0].duration,10)/60;
+}
+const Calc={busy:false, failed:{}, lastError:""};
+/* Recalculate a schedule/template's times; fetch any unknown drive legs from Google first. */
+async function recalc(tgt, {quiet=true}={}){
+  if(!tgt||(tgt.kind==="schedule"&&isPast(tgt.obj))) return;
+  let {times,missing}=computeTimes(tgt.stops);
+  const todo=missing.filter((m,i,a)=>!Calc.failed[m.k]&&a.findIndex(x=>x.k===m.k)===i);
+  if(todo.length&&mapsKey()&&!Calc.busy){
+    Calc.busy=true; render();
+    const errs=[];
+    await Promise.all(todo.map(async lg=>{
+      try{ S.config.driveCache[lg.k]={raw:await fetchRouteMinutes(lg.a,lg.b),at:Date.now()}; }
+      catch(e){ Calc.failed[lg.k]=e.message; errs.push(e.message); }
+    }));
+    Calc.busy=false; Calc.lastError=errs[0]||"";
+    Store.saveConfig(S.config);
+    if(errs.length) toast("Couldn't get some drive times: "+errs[0],7000);
+    ({times,missing}=computeTimes(tgt.stops));
+  }
+  if(!missing.length){
+    let changed=false;
+    tgt.stops.forEach((s,i)=>{ if(i>0&&s.time!==times[i]){ s.time=times[i]; changed=true; } });
+    if(changed) tgt.save();
+  }
+  render();
+}
+function pendingFor(stops){ return computeTimes(stops).missing.length; }
+async function recalcAll(){
+  for(const t of S.config.templates) await recalc({stops:t.stops,save:()=>Store.saveConfig(S.config),obj:t,kind:"template"});
+  for(const sc of upcomingSchedules()) await recalc({stops:sc.stops,save:()=>Store.saveSchedule(sc,S.schedules),obj:sc,kind:"schedule"});
+}
+
+/* ================= Weekly auto-create (replaces createWeeklySchedules) ================= */
+function newScheduleFromTemplate(tpl,dateStr){
+  return { id:`${dateStr}-${tpl.id}`, date:dateStr, templateId:tpl.id, driverId:tpl.driverId||"", name:tpl.name, title:scheduleTitle(dateStr),
+    stops:tpl.stops.filter((s,i)=>i===0||isDue(s,dateStr)).map(s=>({loc:s.loc,time:s.time,notes:s.notes,arrived:"",sid:s.sid||""})), createdAt:Date.now() };
+}
+function createOneOff({name,date,driverId,from}){
+  const id=`${date}-oneoff-${uid()}`;
+  const shop=S.config.locations.find(l=>l.name==="Depart from Shop")?.id||"";
+  const ret=S.config.locations.find(l=>/^Return to shop/i.test(l.name))?.id||shop;
+  const tpl=S.config.templates.find(t=>t.id===from);
+  const stops = tpl ? tpl.stops.filter((x,i)=>i===0||isDue(x,date)).map(x=>({loc:x.loc,time:x.time,notes:x.notes,arrived:""}))
+                    : [{loc:shop,time:"09:00",notes:"",arrived:""},{loc:"",time:"",notes:"",arrived:""},{loc:ret,time:"",notes:"",arrived:""}];
+  S.schedules[id]={ id, date, kind:"oneoff", templateId:null, driverId:driverId||"", name:name||"One-off pickup",
+    title:scheduleTitle(date), stops, createdAt:Date.now() };
+  Store.saveSchedule(S.schedules[id],S.schedules);
+  return id;
+}
+function openOneOffForm(){
+  const box=document.createElement("div"); box.className="modal-bg"; box.id="oneOffModal";
+  box.innerHTML=`<div class="modal"><h3>New one-off pickup</h3>
+    <label class="f"><span>Name</span><input type="text" id="ooName" placeholder="One-off pickup"></label>
+    <label class="f"><span>Date</span><input type="date" id="ooDate" value="${todayYmd()}"></label>
+    <label class="f"><span>Driver</span><select id="ooDriver">${driverOptions(S.config.drivers?.[0]?.id||"")}</select></label>
+    <label class="f"><span>Start with</span><select id="ooFrom"><option value="">Blank (shop, then add stops)</option>${S.config.templates.map(t=>`<option value="${t.id}">Copy of ${esc(t.name)}</option>`).join("")}</select></label>
+    <div class="row"><button class="btn" data-act="ooCancel">Cancel</button><div class="spacer"></div><button class="btn primary" data-act="ooCreate">Create</button></div></div>`;
+  box.addEventListener("click",e=>{ if(e.target===box) box.remove(); });
+  document.body.appendChild(box);
+  setTimeout(()=>$("#ooName")?.focus(),0);
+}
+
+/* Only Monday and Tuesday templates, always present */
+function ensureMonTue(){
+  const seed=buildSeedConfig(); let changed=false;
+  ["mon","tue"].forEach((id,k)=>{
+    let t=S.config.templates.find(x=>x.id===id);
+    if(!t){ S.config.templates.push(seed.templates[k]); changed=true; }
+    else if(Number(t.weekday)!==k+1){ t.weekday=k+1; changed=true; }
+  });
+  const before=S.config.templates.length;
+  S.config.templates=S.config.templates.filter(x=>x.id==="mon"||x.id==="tue").sort((a,b)=>a.weekday-b.weekday);
+  if(ensureSids()) changed=true;
+  if(changed||before!==S.config.templates.length) Store.saveConfig(S.config);
+}
+/* Monday of the current week (Mon-Sun weeks) */
+function weekStart(offsetWeeks=0){ const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7)+offsetWeeks*7); return d; }
+
+/* ---------- Pickup frequency (per template stop) ----------
+   freq: 1 = every week (default), 2/3/4 = every N weeks, 0 = as needed (never added automatically)
+   anchor: a date the stop is picked up; every-N-weeks counts from that week. */
+const FREQS=[[1,"Every week"],[2,"Every 2 weeks"],[3,"Every 3 weeks"],[4,"Every 4 weeks"],[0,"As needed"]];
+function freqOf(st){ return (st.freq===undefined||st.freq===null||st.freq==="")?1:Number(st.freq); }
+function freqLabel(st){ return (FREQS.find(f=>f[0]===freqOf(st))||FREQS[0])[1]; }
+function mondayOf(dateStr){ const d=parseYmd(dateStr); d.setDate(d.getDate()-((d.getDay()+6)%7)); return d; }
+function weeksBetween(a,b){ return Math.round((mondayOf(b)-mondayOf(a))/(7*864e5)); }
+function isDue(st,dateStr){
+  const f=freqOf(st);
+  if(f===1) return true;
+  if(f===0) return false;
+  if(!st.anchor) return true;
+  return ((weeksBetween(st.anchor,dateStr)%f)+f)%f===0;
+}
+/* Next few dates this template runs, starting this week */
+function tplDates(tpl,count){
+  const out=[];
+  for(let w=0;w<count;w++){ const d=weekStart(w); d.setDate(d.getDate()+Number(tpl.weekday)-1); out.push(ymd(d)); }
+  return out;
+}
+function upcomingTplDates(tpl,count){ return tplDates(tpl,count+1).filter(d=>d>=todayYmd()).slice(0,count); }
+function nextDueDate(st,tpl){
+  if(freqOf(st)===0) return "";
+  return tplDates(tpl,10).find(d=>d>=todayYmd()&&isDue(st,d))||"";
+}
+function ensureSids(){
+  let changed=false;
+  S.config.templates.forEach(t=>t.stops.forEach(st=>{ if(!st.sid){ st.sid=uid(); changed=true; } }));
+  return changed;
+}
+/* Template stops left off a schedule because they aren't due that week */
+function skippedStops(s){
+  const t=S.config.templates.find(x=>x.id===s.templateId); if(!t) return [];
+  return t.stops.filter((st,i)=>i>0&&st.loc&&!isDue(st,s.date)&&!s.stops.some(x=>x.sid?x.sid===st.sid:x.loc===st.loc));
+}
+/* After a frequency change, add or remove that stop on upcoming schedules from the same template */
+function applyFreqToUpcoming(tpl,st){
+  const today=todayYmd(); let changed=[];
+  upcomingSchedules().filter(sc=>sc.templateId===tpl.id&&sc.date>=today&&!sc.stops.some(x=>x.arrived)).forEach(sc=>{
+    const idx=sc.stops.findIndex(x=>x.sid?x.sid===st.sid:x.loc===st.loc);
+    const due=isDue(st,sc.date);
+    if(due&&idx<0){
+      const ti=tpl.stops.indexOf(st); let at=1;
+      for(let k=ti-1;k>=0;k--){ const p=tpl.stops[k]; const j=sc.stops.findIndex(x=>x.sid?x.sid===p.sid:x.loc===p.loc); if(j>=0){ at=j+1; break; } }
+      sc.stops.splice(at,0,{loc:st.loc,time:"",notes:st.notes||"",arrived:"",sid:st.sid});
+      changed.push(sc);
+    } else if(!due&&idx>0){ sc.stops.splice(idx,1); changed.push(sc); }
+  });
+  changed.forEach(sc=>Store.saveSchedule(sc,S.schedules));
+  return changed;
+}
+/* The four schedules the app keeps: this week's and next week's Monday and Tuesday */
+function activeDates(){
+  const out=[];
+  [0,1].forEach(w=>S.config.templates.forEach(t=>{ const d=weekStart(w); d.setDate(d.getDate()+Number(t.weekday)-1); out.push({date:ymd(d),tpl:t}); }));
+  return out;
+}
+function ensureWeekly(){
+  let made=0;
+  activeDates().forEach(({date,tpl})=>{
+    const id=`${date}-${tpl.id}`;
+    if(!S.schedules[id]){ S.schedules[id]=newScheduleFromTemplate(tpl,date); Store.saveSchedule(S.schedules[id],S.schedules); made++; }
+  });
+  if(made) toast(`Created ${made} new schedule${made>1?"s":""}.`);
+}
+function upcomingSchedules(){ const start=ymd(weekStart(0)); return Object.values(S.schedules).filter(s=>s.date>=start).sort((a,b)=>a.date.localeCompare(b.date)); }
+function pastSchedules(){ const start=ymd(weekStart(0)); return Object.values(S.schedules).filter(s=>s.date<start).sort((a,b)=>b.date.localeCompare(a.date)); }
+function isPast(s){ return s.date<ymd(weekStart(0)); }
+
+/* ================= Rendering ================= */
+function navFor(){
+  if(Auth.role==="driver") return [["myroutes","My routes"],["mydocs","My documents"]];
+  return [["week","This Week"],["history","History"],["templates","Templates"],["locations","Locations"],["access","Drivers"],["documents","Documents"],["settings","Settings"]];
+}
+function render(){
+  if(!Auth.role||!S.config) return;
+  const nav=navFor();
+  if(!nav.some(([v])=>v===S.view)&&S.view!=="file") S.view=nav[0][0];
+  $("#nav").innerHTML=nav.map(([v,l])=>`<button data-view="${v}" class="${(S.view===v||(S.view==="file"&&v==="access"))?"on":""}">${l}</button>`).join("");
+  $("#modeLabel").innerHTML=`${esc(Auth.name)} · <a href="#" data-act="signOut" style="color:inherit">Sign out</a>`;
+  const app=$("#app");
+  S.driverMode = Auth.role==="driver";
+  if(S.driverMode) S.driverId=Auth.driverId;
+  document.body.classList.toggle("driver-only",false);
+  Install.refresh();
+  if(S.driverMode){ app.innerHTML = S.view==="mydocs" ? viewMyDocs() : viewDriverHome(); renderDriver(); return; }
+  const v={access:viewAccess,file:viewDriverFile,documents:viewDocuments,week:viewWeek,history:viewHistory,templates:viewTemplates,locations:viewLocations,settings:viewSettings}[S.view];
+  app.innerHTML=v();
+  renderDriver();
+}
+/* Re-render unless someone is typing (so a background update doesn't wipe what they're entering) */
+function softRender(){
+  const a=document.activeElement;
+  if(a && a.matches("input,select,textarea") && $("#app").contains(a)) return;
+  render();
+}
+
+function locOptions(sel){
+  const locs=[...S.config.locations].sort((a,b)=>a.name.localeCompare(b.name));
+  return `<option value="">Choose a stop…</option>`+locs.map(l=>`<option value="${l.id}" ${l.id===sel?"selected":""}>${esc(l.name)}</option>`).join("");
+}
+
+function freqCell(s,i,tpl){
+  const f=freqOf(s);
+  const sel=`<select data-f="freq" data-i="${i}" class="${f===1?"":"freq-on"}">${FREQS.map(([v,l])=>`<option value="${v}" ${v===f?"selected":""}>${l}</option>`).join("")}</select>`;
+  if(f<=1||!tpl) return sel;
+  const opts=upcomingTplDates(tpl,f).map(d=>`<option value="${d}" ${isDue(s,d)&&d===nextDueDate(s,tpl)?"selected":""}>${scheduleTitle(d).replace(/^\w+day /,"")}</option>`).join("");
+  return `${sel}<label class="next-due">Next <select data-f="anchor" data-i="${i}">${opts}</select></label>`;
+}
+function stopsTable(stops, mode){
+  const isSch=mode==="schedule", isTpl=mode==="template", arr=isSch&&showArrived(), pending=pendingFor(stops);
+  const tplObj=isTpl?S.config.templates.find(t=>t.stops===stops):null;
+  const rows=stops.map((s,i)=>{
+    const loc=locById(s.loc);
+    const timeCell = i===0
+      ? `<input class="time" type="time" data-f="time" data-i="0" value="${esc(s.time)}" title="Departure time from the shop">`
+      : `<span class="sched">${s.time?fmt12(s.time):(loc?`<span class="muted">…</span>`:"")}</span>`;
+    return `<tr data-row="${i}">
+      <td class="num"><span class="handle" data-drag="${i}" title="Drag to reorder">⠿</span>${i+1}</td>
+      <td style="min-width:240px"><select data-f="loc" data-i="${i}">${locOptions(s.loc)}</select>${loc?`<div class="addr">${esc(loc.address)} · ${loc.onSite} min on site</div>`:""}</td>
+      <td>${timeCell}</td>
+      <td style="min-width:200px"><input type="text" data-f="notes" data-i="${i}" value="${esc(s.notes)}" placeholder="Notes"></td>
+      ${isTpl?`<td class="freq">${i===0?`<span class="muted" style="font-size:13px">Every run</span>`:freqCell(s,i,tplObj)}</td>`:""}
+      ${arr?`<td>${i===0?"":`<input class="time" type="time" data-f="arrived" data-i="${i}" value="${esc(s.arrived)}">`}</td>`:""}
+      <td style="white-space:nowrap">
+        <button class="icon" data-act="insert" data-i="${i}" title="Insert stop below">＋</button>
+        <button class="icon" data-act="remove" data-i="${i}" title="Remove">✕</button>
+      </td></tr>`;
+  }).join("");
+  const lastTime=[...stops].reverse().find(x=>x.time)?.time;
+  let status="";
+  if(Calc.busy) status=`<div class="note">Updating schedule times…</div>`;
+  else if(pending&&!mapsKey()) status=`<div class="note">Schedule times need your Google Maps API key. Add it in <a href="#" data-act="goto" data-view="settings">Settings</a>; times shown are from the last calculation.</div>`;
+  else if(pending) status=`<div class="note">Couldn't calculate ${pending} leg${pending>1?"s":""}${Calc.lastError?`: ${esc(Calc.lastError)}`:""}. Check the addresses in Locations. <button class="btn sm" data-act="retry">Try again</button></div>`;
+  return `${status}<div class="tbl-wrap"><table>
+    <thead><tr><th></th><th>Stop</th><th>${"Schedule"}</th><th>Notes</th>${isTpl?"<th>Frequency</th>":""}${arr?"<th>Completed</th>":""}<th></th></tr></thead>
+    <tbody>${rows||`<tr><td colspan="7" class="empty">No stops yet.</td></tr>`}</tbody></table></div>
+    <div class="row" style="margin-top:8px"><button class="btn sm" data-act="add">＋ Add stop</button></div>
+    <div class="summary">
+      <div><span class="muted">Leaves shop</span><br><b>${stops[0]?.time?fmt12(stops[0].time):"…"}</b></div>
+      <div><span class="muted">Last stop</span><br><b>${lastTime?fmt12(lastTime):"…"}</b></div>
+      <div><span class="muted">Stops</span><br><b>${stops.length}</b></div>
+    </div>`;
+}
+
+function viewWeek(){
+  const up=upcomingSchedules();
+  if(!up.length) return `<div class="card empty">No upcoming schedules. Add a template to get started.</div>`;
+  if(!S.selSchedule||!S.schedules[S.selSchedule]||isPast(S.schedules[S.selSchedule])){
+    const today=todayYmd(); S.selSchedule=(up.find(x=>x.date>=today)||up[0]).id;
+  }
+  const s=S.schedules[S.selSchedule], next=ymd(weekStart(1)), today=todayYmd();
+  const after=ymd(weekStart(2));
+  const chip=x=>`<button class="chip ${x.id===s.id?"on":""}" data-act="pick" data-id="${x.id}">${isOneOff(x)?`<span class="tag oneoff">One-off</span> `:""}${esc(x.title)}${x.date===today?` <span class="tag ok">Today</span>`:""}<span class="chip-drv">${esc(driverNameOf(x)||"Unassigned")}</span></button>`;
+  const group=(label,list)=>list.length?`<div class="wk"><span class="wk-label">${label}</span>${list.map(chip).join("")}</div>`:"";
+  return `<div class="chips">${group("This week",up.filter(x=>x.date<next))}${group("Next week",up.filter(x=>x.date>=next&&x.date<after))}${group("Later",up.filter(x=>x.date>=after))}
+    <button class="chip add" data-act="newOneOff">＋ One-off pickup</button></div>${scheduleCard(s)}`;
+}
+function scheduleCard(s){
+  return `<div class="card">
+    <div class="row" style="margin-bottom:12px">
+      <div><h2>${isOneOff(s)?`<span class="tag oneoff" style="font-size:13px;vertical-align:middle">One-off</span> `:""}${esc(s.title)}</h2>${isOneOff(s)?"":`<div class="muted">${esc(s.name)}</div>`}</div>
+      <div class="spacer"></div>
+      <button class="btn" data-act="print">Print</button>
+      ${isPast(s)?"":`<button class="btn" data-act="textRoute">Text route</button>`}
+      <button class="btn primary" data-act="driver">Driver view</button>
+    </div>
+    ${textStatus(s)?`<div style="margin:-6px 0 10px;text-align:right">${textStatus(s)}</div>`:""}
+    ${changeNote(s)}
+    <div class="row" style="margin-bottom:12px;align-items:flex-end;gap:12px">
+      <label class="f" style="margin:0;min-width:180px"><span>Driver</span><select data-f="schDriver">${driverOptions(schedDriverId(s))}</select></label>
+      ${isOneOff(s)?`<label class="f" style="margin:0;flex:1;min-width:200px"><span>Name</span><input type="text" data-f="ooName" value="${esc(s.name)}"></label>
+      <label class="f" style="margin:0"><span>Date</span><input type="date" data-f="ooDate" value="${esc(s.date)}"></label>`:""}
+    </div>
+    ${(()=>{ const sk=isOneOff(s)?[]:skippedStops(s); return sk.length?`<div class="skip-note"><b>Not this week:</b> ${sk.map(st=>`${esc(locById(st.loc)?.name||"")} <span class="muted">(${freqLabel(st).toLowerCase()}${nextDueDate(st,S.config.templates.find(x=>x.id===s.templateId))?`, next ${scheduleTitle(nextDueDate(st,S.config.templates.find(x=>x.id===s.templateId))).replace(/^\w+day /,"")}`:""})</span>`).join(" · ")}</div>`:""; })()}
+    ${stopsTable(s.stops,"schedule")}
+    <div class="row" style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
+      ${isOneOff(s)?"":`<button class="btn sm" data-act="resetTpl">Reset from template</button>
+      <button class="btn sm" data-act="saveTpl">Save as template</button>`}
+      <div class="spacer"></div>
+      ${(isPast(s)||isOneOff(s))?`<button class="btn sm danger" data-act="delSchedule">Delete schedule</button>`:""}
+    </div>
+  </div>`;
+}
+
+function viewHistory(){
+  const past=pastSchedules();
+  if(S.selSchedule&&S.schedules[S.selSchedule]&&isPast(S.schedules[S.selSchedule])&&S.histOpen){
+    const s=S.schedules[S.selSchedule];
+    return `<div class="row" style="margin-bottom:12px"><button class="btn" data-act="histBack">← All past schedules</button></div>${scheduleCard(s)}`;
+  }
+  const tpls=[...new Set(past.map(p=>p.name))];
+  const list=past.filter(p=>S.histFilter==="all"||p.name===S.histFilter);
+  return `<div class="card">
+    <div class="row" style="margin-bottom:8px"><h2>Past schedules</h2><div class="spacer"></div>
+      <select data-f="histFilter" class="btn"><option value="all">All routes</option>${tpls.map(t=>`<option ${S.histFilter===t?"selected":""}>${esc(t)}</option>`).join("")}</select>
+    </div>
+    ${list.length?list.map(p=>{
+      const done=p.stops.filter(x=>x.arrived).length;
+      return `<div class="list-item"><div style="flex:1;cursor:pointer" data-act="histOpen" data-id="${p.id}"><b>${esc(p.title)}</b> <span class="muted">· ${esc(p.name)}${driverNameOf(p)?` · ${esc(driverNameOf(p))}`:""} · ${p.stops.length} stops${done?` · ${done} completed`:""}</span></div>
+        <button class="btn sm" data-act="histOpen" data-id="${p.id}">Open</button></div>`;}).join(""):`<div class="empty">Nothing here yet. Schedules move here once their week is over.</div>`}
+  </div>`;
+}
+
+function viewTemplates(){
+  const tpls=S.config.templates;
+  if(!S.selTemplate||!tpls.find(t=>t.id===S.selTemplate)) S.selTemplate=tpls[0]?.id;
+  const t=tpls.find(x=>x.id===S.selTemplate);
+  const chips=tpls.map(x=>`<button class="chip ${x.id===S.selTemplate?"on":""}" data-act="pickTpl" data-id="${x.id}">${DAY_NAMES[x.weekday]}</button>`).join("");
+  if(!t) return `<div class="card empty">No templates.</div>`;
+  return `<div class="chips">${chips}</div>
+  <div class="card">
+    <div class="row" style="margin-bottom:12px;align-items:flex-end">
+      <h2 style="margin-right:12px">${DAY_NAMES[t.weekday]} template</h2>
+      <label class="f" style="margin:0;flex:1;min-width:200px"><span>Name</span><input type="text" data-f="tplName" value="${esc(t.name)}"></label>
+      <label class="f" style="margin:0;min-width:180px"><span>Default driver</span><select data-f="tplDriver">${driverOptions(t.driverId)}</select></label>
+    </div>
+    <p class="muted" style="margin:0 0 12px">Set the shop departure time on the first row; every other time is calculated. New ${DAY_NAMES[t.weekday]} schedules are copied from this. Stops default to every week; set a different <b>Frequency</b> and the stop is only added in the weeks it's due (this week's and next week's schedules update right away). "As needed" stops are never added on their own. Other changes here don't touch schedules that already exist; use "Reset from template" on one to pull them in.</p>
+    ${stopsTable(t.stops,"template")}
+  </div>`;
+}
+
+function viewLocations(){
+  const locs=[...S.config.locations].sort((a,b)=>a.name.localeCompare(b.name));
+  return `<div class="card">
+    <div class="row" style="margin-bottom:8px"><h2>Locations</h2><span class="muted">${locs.length} stops</span><div class="spacer"></div><button class="btn primary" data-act="addLoc">＋ Add location</button></div>
+    <div class="tbl-wrap"><table><thead><tr><th>Name</th><th>Address</th><th>Min on site</th><th></th></tr></thead><tbody>
+    ${locs.map(l=>`<tr>
+      <td style="min-width:200px"><input type="text" data-f="locName" data-id="${l.id}" value="${esc(l.name)}"></td>
+      <td style="min-width:300px"><input type="text" data-f="locAddr" data-id="${l.id}" value="${esc(l.address)}"></td>
+      <td style="width:110px"><input type="number" min="0" data-f="locSite" data-id="${l.id}" value="${l.onSite}"></td>
+      <td style="white-space:nowrap"><a class="icon" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(l.address)}" target="_blank" rel="noopener" title="Open in Google Maps">↗</a><button class="icon" data-act="delLoc" data-id="${l.id}" title="Delete">✕</button></td>
+    </tr>`).join("")}
+    </tbody></table></div></div>`;
+}
+
+function viewSettings(){
+  const st=S.config.settings, n=Object.keys(S.config.driveCache).length;
+  return `<div class="card">
+    <h2 style="margin-bottom:12px">Settings</h2>
+    <label class="row" style="margin-bottom:16px;gap:10px"><input type="checkbox" data-f="showArrived" ${st.showArrived!==false?"checked":""} style="width:18px;height:18px"> <span><b>Completed button</b><br><span class="muted" style="font-size:13px">Drivers tap "Click to mark complete" when they finish each stop and the time is logged. Turn off to hide it from the driver view, schedules and printouts.</span></span></label>
+    <label class="f"><span>Google Maps API key (Routes API)${GOOGLE_MAPS_KEY&&!st.mapsKey?" · using the key built into index.html":""}</span><input type="password" data-f="mapsKey" value="${esc(st.mapsKey)}" placeholder="AIza…" autocomplete="off"></label>
+    <div class="row" style="margin:-4px 0 16px"><button class="btn sm" data-act="testScript">Test key</button></div>
+    <label class="f"><span>Truck factor (Google drive minutes × this). Your sheet used 1.30.</span><input type="number" step="0.05" min="1" data-f="factor" value="${st.factor}"></label>
+    <label class="f"><span>Round schedule times up to the nearest (minutes)</span><select data-f="roundTo">${[1,5,10,15,30].map(x=>`<option ${Number(st.roundTo)===x?"selected":""}>${x}</option>`).join("")}</select></label>
+
+    <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
+      <span class="muted">${n} saved drive time${n===1?"":"s"} (reused so Google is only asked once per pair of stops)</span>
+      <button class="btn sm" data-act="clearCache">Refresh drive times</button>
+      <div class="spacer"></div>
+      <button class="btn sm" data-act="export">Export backup</button>
+      <label class="btn sm">Import backup<input type="file" accept=".json" data-f="import" hidden></label>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Route texts</h3>
+    <p class="muted" style="margin-top:0">Texts come from your Digivoice number and go to the cell number on the Drivers tab. Each one lists the stops and times plus a link to the driver's page.</p>
+    <label class="row" style="margin-bottom:12px;gap:10px"><input type="checkbox" data-f="autoText" ${st.autoText?"checked":""} style="width:18px;height:18px"> <span><b>Text drivers automatically</b><br><span class="muted" style="font-size:13px">Sends each route once on its day, before the shop departure time.</span></span></label>
+    <label class="row" style="margin-bottom:12px;gap:10px"><input type="checkbox" data-f="changeTexts" ${st.changeTexts!==false?"checked":""} style="width:18px;height:18px"> <span><b>Text changes after a route is sent</b><br><span class="muted" style="font-size:13px">If you add or remove a stop after the driver got his route, he gets a short text with just the change, a few minutes after your last edit.</span></span></label>
+    <label class="f"><span>How long before departure</span><select data-f="textLeadMin">${[[60,"1 hour"],[90,"1½ hours"],[120,"2 hours"],[180,"3 hours"],[240,"4 hours"]].map(([v,l])=>`<option value="${v}" ${Number(st.textLeadMin||120)===v?"selected":""}>${l}</option>`).join("")}</select></label>
+    <div class="row" style="border-top:1px solid var(--line);padding-top:12px;gap:8px">
+      <input type="tel" id="testPhone" placeholder="Your cell number" style="padding:7px 10px;border:1px solid var(--line);border-radius:8px;max-width:200px">
+      <button class="btn sm" data-act="testText">Send test text</button>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Document expiration alerts</h3>
+    <p class="muted" style="margin-top:0">Checked every morning. Each document gets one text at each point below as its expiration date gets close, and one when it expires.</p>
+    <label class="f"><span>Text these office numbers (separate with commas)</span><input type="text" data-f="alertPhones" value="${esc((st.alertPhones||[]).map(fmtPhone).join(", "))}" placeholder="(717) 555-1234"></label>
+    <div class="f"><span class="muted" style="font-size:13px">Days before expiration</span>
+      <div class="row" style="gap:14px;margin-top:6px">${[90,60,30,14,7].map(n=>`<label class="row" style="gap:6px"><input type="checkbox" data-f="alertDays" data-n="${n}" ${(st.alertDays||[60,30,7]).includes(n)?"checked":""}> ${n}</label>`).join("")}<span class="muted" style="font-size:13px">plus the day it expires</span></div></div>
+    <label class="row" style="gap:10px;margin-top:8px"><input type="checkbox" data-f="alertDriver" ${st.alertDriver?"checked":""} style="width:18px;height:18px"> <span><b>Also text the driver</b><br><span class="muted" style="font-size:13px">A heads-up to renew and upload the new copy.</span></span></label>
+  </div>
+  <div class="card">
+    <h3>Office logins</h3>
+    <p class="muted" style="margin-top:0">Office logins see and edit everything, including every driver's documents. ${OWNER_EMAILS.map(esc).join(", ")} always has access.</p>
+    ${Object.values(S.users).filter(u=>u.role==="office").map(u=>`<div class="list-item"><b style="flex:1">${esc(u.name||"")}</b><span class="muted">${esc(u.login||"")}</span>${u.active===false?`<span class="pill bad">Off</span>`:""}
+      <button class="btn sm" data-act="setPassword" data-uid="${u.uid}">Set new password</button>
+      <button class="btn sm" data-act="toggleLogin" data-uid="${u.uid}" data-on="${u.active===false?"1":"0"}">${u.active===false?"Turn on":"Turn off"}</button></div>`).join("")||`<div class="muted" style="margin-bottom:8px">No other office logins yet.</div>`}
+    <div class="row" style="gap:12px;align-items:flex-end;margin-top:12px">
+      <label class="f" style="margin:0"><span>Name</span><input type="text" id="offName"></label>
+      <label class="f" style="margin:0"><span>Email</span><input type="email" id="offEmail" autocapitalize="none"></label>
+      <label class="f" style="margin:0"><span>Password (8+ characters)</span><input type="text" id="offPass" autocomplete="off"></label>
+      <button class="btn primary" data-act="addOffice">Add office login</button>
+    </div>
+  </div>`;
+}
+
+/* ================= Driver access (printable QR) ================= */
+function siteBase(){
+  const custom=(S.config.settings.siteUrl||"").trim();
+  if(custom) return custom.replace(/[?#].*$/,"");
+  return location.protocol.startsWith("http") ? location.origin+location.pathname : "";
+}
+function driverLink(id=S.accessFor){ const b=siteBase(); if(!b) return ""; return b+"?driver"+(id?"="+encodeURIComponent(id):""); }
+function qrSvg(text){
+  const q=qrcode(0,"M"); q.addData(text); q.make();
+  return q.createSvgTag({cellSize:8, margin:2, scalable:true});
+}
+function viewAccess(){
+  const all=S.config.drivers||[];
+  const drivers=all.filter(d=>S.showInactive||d.active!==false);
+  if(S.accessFor===undefined) S.accessFor=all[0]?.id||"";
+  if(S.accessFor&&!driverById(S.accessFor)) S.accessFor="";
+  const link=driverLink(), who=driverById(S.accessFor)?.name;
+  const shareNote="";
+  const inactive=all.filter(d=>d.active===false).length;
+  return `<div class="card">
+    <div class="row" style="margin-bottom:8px"><h2>Drivers</h2><span class="muted">${all.length-inactive} active</span><div class="spacer"></div>
+      ${inactive?`<label class="row" style="gap:6px;font-size:14px"><input type="checkbox" data-f="showInactive" ${S.showInactive?"checked":""}> Show ${inactive} inactive</label>`:""}
+      <button class="btn primary" data-act="addDriver">＋ Add driver</button></div>
+    <p class="muted" style="margin-top:0">Every driver, pickups and deliveries. Open a driver's file for contact details, their login and documents.</p>
+    ${drivers.length?`<div class="tbl-wrap"><table class="roster"><thead><tr><th>Name</th><th>Drives</th><th>Cell</th><th>Documents</th><th>Login</th><th></th></tr></thead><tbody>
+    ${drivers.map(d=>{
+      const w=worstFor(d.id), lg=loginFor(d.id), n=Object.values(latestDocs()).filter(x=>x.driverId===d.id).length;
+      return `<tr class="${d.active===false?"replaced":""}">
+        <td style="min-width:150px"><input type="text" class="drv-name" data-f="drvName" data-id="${d.id}" value="${esc(d.name)}"></td>
+        <td style="white-space:nowrap">${KINDS.map(([k,l])=>`<label class="kind"><input type="checkbox" data-f="drvKind" data-id="${d.id}" data-k="${k}" ${(d.kinds||[]).includes(k)?"checked":""}> ${l}</label>`).join("")}</td>
+        <td><input type="tel" class="drv-phone" data-f="drvPhone" data-id="${d.id}" value="${esc(fmtPhone(phoneOf(d)))}" placeholder="Cell"></td>
+        <td>${n?`${n} on file ${w&&w.rank<3?statusPill(w):""}`:`<span class="muted">None yet</span>`}</td>
+        <td style="font-size:14px">${lg?`${esc(lg.login||"")}${lg.active===false?` <span class="pill none">Off</span>`:""}`:`<span class="muted">No login</span>`}</td>
+        <td style="white-space:nowrap"><button class="btn sm primary" data-act="openFile" data-id="${d.id}">Open file</button>
+          <button class="btn sm" data-act="cardFor" data-id="${d.id}">QR card</button></td>
+      </tr>`;}).join("")}
+    </tbody></table></div>`:`<div class="empty">No drivers yet.</div>`}
+  </div>
+  <div class="card" id="qrCard">
+    <div class="row" style="margin-bottom:12px"><h2>Driver QR card</h2><div class="spacer"></div>
+      ${link?`<button class="btn" data-act="copyLink">Copy link</button><button class="btn primary" data-act="printAccess">Print card</button>`:""}</div>
+    ${shareNote}
+    <div class="row" style="gap:12px;align-items:flex-end;margin-bottom:12px">
+      <label class="f" style="margin:0;min-width:200px"><span>Card for</span><select data-f="accessFor">${driverOptions(S.accessFor,"Any driver")}</select></label>
+      <label class="f" style="margin:0;flex:1;min-width:240px"><span>Site address the code points to</span><input type="text" data-f="siteUrl" value="${esc(S.config.settings.siteUrl)}" placeholder="${esc(siteBase()||"https://your-site.netlify.app")}"></label>
+    </div>
+    ${link?`<div class="access">
+        <div class="qr">${qrSvg(link)}</div>
+        <div><div class="muted" style="font-size:13px">${who?esc(who)+"'s link":"Link for all drivers"}</div><div class="link">${esc(link)}</div>
+        <p class="muted" style="font-size:14px">Scanning opens the Driver Hub sign-in. ${who?esc(who)+" signs in with their own username and sees only their own routes and documents.":""}</p>
+        <a class="btn sm" href="${esc(link)}" target="_blank" rel="noopener">Open driver page</a></div>
+      </div>`
+    :`<div class="note">Enter your Netlify address above (for example https://dutchmeadows-pickups.netlify.app) to make the code.</div>`}
+  </div>`;
+}
+function viewDriverFile(){
+  const d=driverById(S.fileFor);
+  if(!d){ S.view="access"; return viewAccess(); }
+  const pf=profileOf(d.id), lg=loginFor(d.id);
+  const field=(k,label,type="text",ph="")=>`<label class="f" style="margin:0"><span>${label}</span><input type="${type}" data-f="pf" data-k="${k}" data-id="${d.id}" value="${esc(k==="phone"||k==="emergencyPhone"?fmtPhone(pf[k]||(k==="phone"?d.phone:"")):(pf[k]||""))}" placeholder="${ph}"></label>`;
+  return `<div class="row" style="margin-bottom:12px"><button class="btn" data-act="backDrivers">← All drivers</button></div>
+  <div class="card">
+    <div class="row" style="margin-bottom:12px"><h2>${esc(d.name)}</h2>${d.active===false?`<span class="pill none">Inactive</span>`:""}<div class="spacer"></div>
+      <label class="row" style="gap:6px;font-size:14px"><input type="checkbox" data-f="drvActive" data-id="${d.id}" ${d.active!==false?"checked":""}> Active</label>
+      <button class="btn sm danger" data-act="delDriver" data-id="${d.id}">Remove driver</button></div>
+    <div class="grid2">
+      ${field("phone","Cell (for texts)","tel")}
+      ${field("email","Email","email")}
+      ${field("emergencyName","Emergency contact")}
+      ${field("emergencyPhone","Emergency contact phone","tel")}
+    </div>
+    <label class="f" style="margin:12px 0 0"><span>Notes</span><input type="text" data-f="pf" data-k="notes" data-id="${d.id}" value="${esc(pf.notes||"")}"></label>
+  </div>
+  <div class="card">
+    <h3>Login</h3>
+    ${lg?`<div class="row" style="gap:12px"><span>Username: <b>${esc(lg.login||"")}</b></span>${lg.active===false?`<span class="pill bad">Turned off</span>`:`<span class="pill ok">Active</span>`}<div class="spacer"></div>
+        <button class="btn sm" data-act="setPassword" data-uid="${lg.uid}">Set new password</button>
+        <button class="btn sm" data-act="toggleLogin" data-uid="${lg.uid}" data-on="${lg.active===false?"1":"0"}">${lg.active===false?"Turn on":"Turn off"}</button></div>`
+    :`<p class="muted" style="margin-top:0">${esc(d.name)} has no login yet. With one, they see only their own routes and documents, and can upload their own documents.</p>
+      <div class="row" style="gap:12px;align-items:flex-end">
+        <label class="f" style="margin:0"><span>Username</span><input type="text" id="newUser" value="${esc(norm(d.name))}" autocapitalize="none"></label>
+        <label class="f" style="margin:0"><span>Password (8+ characters)</span><input type="text" id="newPass" autocomplete="off"></label>
+        <button class="btn primary" data-act="createLogin" data-id="${d.id}">Create login</button></div>`}
+  </div>
+  <div class="card">
+    <h3>Documents</h3>
+    ${docRows(docsFor(d.id),{office:true})}
+    <h3 style="margin-top:20px">Upload a document</h3>
+    ${uploadForm(d.id)}
+  </div>`;
+}
+function viewDocuments(){
+  const f=S.docFilter||"attention";
+  let list=Object.values(latestDocs()).filter(d=>driverById(d.driverId)?.active!==false);
+  if(f==="attention") list=list.filter(d=>docStatus(d).rank<=2);
+  if(f==="none") list=list.filter(d=>!d.expires);
+  list.sort((a,b)=>docStatus(a).rank-docStatus(b).rank||String(a.expires||"9").localeCompare(String(b.expires||"9")));
+  const chip=(k,l)=>`<button class="chip ${f===k?"on":""}" data-act="docFilter" data-k="${k}">${l}</button>`;
+  return `<div class="card">
+    <div class="row" style="margin-bottom:8px"><h2>Documents</h2><div class="spacer"></div></div>
+    <p class="muted" style="margin-top:0">The newest copy of each driver's documents, most urgent first. Red is expired, yellow is due within 30 days, light yellow within 60.</p>
+    <div class="chips">${chip("attention","Needs attention")}${chip("all","All")}${chip("none","No expiration date")}</div>
+    ${docRows(list,{office:true,showDriver:true})}
+  </div>`;
+}
+function viewMyDocs(){
+  const me=driverById(Auth.driverId);
+  return `<div class="dhome" style="max-width:760px">
+    <h2>${me?esc(me.name)+"'s documents":"My documents"}</h2>
+    <div class="card" style="margin-top:12px">${docRows(docsFor(Auth.driverId))}</div>
+    <div class="card"><h3>Upload a document</h3>${uploadForm(Auth.driverId)}</div>
+  </div>`;
+}
+function printAccess(){
+  const link=driverLink(); if(!link) return;
+  $("#printArea").innerHTML=`<div class="pcard">
+    <div class="pbrand">Dutch Meadows Farm</div>
+    <h1>${driverById(S.accessFor)?esc(driverById(S.accessFor).name)+"'s Pickup Schedule":"Driver Pickup Schedule"}</h1>
+    <p class="plead">Scan with your phone camera to open today's pickup schedule.</p>
+    <div class="pqr">${qrSvg(link)}</div>
+    <div class="plink">${esc(link)}</div>
+    <ol class="psteps">
+      <li>Open the camera and point it at the code. Tap the link that pops up, then sign in with your username and password.</li>
+      ${showArrived()?`<li>Today's schedule opens. Tap <b>Click to mark complete</b> after each stop.</li>`:`<li>Today's schedule opens with every stop and time.</li>`}
+      <li>Tap <b>Map</b> for directions to the next stop.</li>
+      <li>Save it: tap Share, then <b>Add to Home Screen</b>.</li>
+    </ol>
+  </div>`;
+  window.print();
+}
+function driverSchedules(){
+  const up=upcomingSchedules();
+  return S.driverId ? up.filter(x=>schedDriverId(x)===S.driverId) : up;
+}
+function viewDriverHome(){
+  const me=driverById(S.driverId);
+  if(S.driverId&&!me) S.driverId="";
+  const up=driverSchedules(), today=todayYmd(), next=ymd(weekStart(1)), after=ymd(weekStart(2));
+  const btn=x=>`<button class="dpick ${x.date===today?"today":""}" data-act="driverOpen" data-id="${x.id}"><span>${esc(x.title)}${isOneOff(x)?`<br><span class="muted" style="font-size:14px;font-weight:400">${esc(x.name)}</span>`:""}${!S.driverId&&driverNameOf(x)?`<br><span class="muted" style="font-size:14px;font-weight:400">${esc(driverNameOf(x))}</span>`:""}</span>${x.date===today?`<span class="tag ok">Today</span>`:""}</button>`;
+  const grp=(label,list)=>list.length?`<div class="wk-label" style="margin:16px 0 8px">${label}</div>${list.map(btn).join("")}`:"";
+  const switcher="";
+  return `<div class="dhome"><h2>${me?esc(me.name)+"'s pickups":"Pickup schedules"}</h2>
+    ${up.length?grp("This week",up.filter(x=>x.date<next))+grp("Next week",up.filter(x=>x.date>=next&&x.date<after))+grp("Later",up.filter(x=>x.date>=after)):`<div class="empty">No pickups assigned${me?" to "+esc(me.name):""} right now.</div>`}
+    ${switcher}</div>`;
+}
+
+/* ================= Driver view ================= */
+function renderDriver(){
+  const root=$("#driverRoot");
+  if(!S.driver||!S.schedules[S.driver]){ root.innerHTML=""; return; }
+  const s=S.schedules[S.driver];
+  const arr=showArrived();
+  let cur=-1;
+  if(arr) cur=s.stops.findIndex((x,i)=>i>0&&!x.arrived);
+  else if(s.date===todayYmd()){ const now=toMin(nowHM()); cur=s.stops.findIndex((x,i)=>i>0&&toMin(x.time)!=null&&toMin(x.time)>=now-10); }
+  root.innerHTML=`<div class="driver">
+    <div class="driver-head"><h2>${esc(s.title)}</h2>${Install.canOffer()?`<button class="install-btn" data-act="install">Install</button>`:""}<button class="btn" data-act="driverClose">${S.driverMode?"All schedules":"Close"}</button></div>
+    ${s.stops.map((x,i)=>{
+      const l=locById(x.loc)||{name:"(no stop)",address:"",onSite:0};
+      const prev=i>0?locById(s.stops[i-1].loc):null;
+      const nav=l.address?`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(l.address)}${prev?.address?`&origin=${encodeURIComponent(prev.address)}`:""}&travelmode=driving`:"";
+      const showTime=x.time;
+      const done = arr ? (i===0 ? s.stops.slice(1).some(y=>y.arrived) : !!x.arrived) : (cur>-1 && i<cur);
+      return `<div class="dstop ${i===cur?"current":""} ${done?"done":""}">
+        <div class="top"><span class="n">${i+1}</span><span class="name">${esc(l.name)}</span><span class="time">${fmt12(showTime)}</span></div>
+        <div class="meta">${esc(l.address)}</div>
+        ${x.notes?`<div class="notes">${esc(x.notes)}</div>`:""}
+        <div class="dbtns">
+          ${arr&&i>0?`<button class="${x.arrived?"stamped":(i===cur?"go":"todo")}" data-act="stamp" data-f="arrived" data-i="${i}">${x.arrived?"✓ Completed "+fmt12(x.arrived):"Click to mark complete"}</button>`:""}
+          ${nav?`<a href="${nav}" target="_blank" rel="noopener">Map</a>`:""}
+        </div></div>`;}).join("")}
+    <div style="height:40px"></div></div>`;
+}
+
+/* ================= Print ================= */
+function printSchedule(s){
+  $("#printArea").innerHTML=`<h1>${esc(s.title)}</h1><div class="sub">${esc(s.name)}${driverNameOf(s)?" · Driver: "+esc(driverNameOf(s)):""} · Dutch Meadows Farm</div>
+  <table class="psched"><colgroup><col style="width:5%"><col style="width:30%"><col style="width:11%"><col>${showArrived()?'<col style="width:12%">':""}</colgroup>
+  <thead><tr><th>#</th><th>Stop</th><th>Time</th><th>Notes</th>${showArrived()?"<th>Completed</th>":""}</tr></thead><tbody>
+  ${s.stops.map((x,i)=>{const l=locById(x.loc)||{name:"",address:""}; const t=x.time;
+    return `<tr><td class="c">${i+1}</td><td><b>${esc(l.name)}</b><div class="addr">${esc(l.address)}</div></td><td class="t">${fmt12(t)}</td><td class="n">${esc(x.notes)}</td>${showArrived()?`<td class="blank">${i===0?"":fmt12(x.arrived)}</td>`:""}</tr>`;}).join("")}
+  </tbody></table>`;
+  window.print();
+}
+
+/* ================= Editing ================= */
+function currentTarget(){
+  if(S.view==="templates"){ const t=S.config.templates.find(x=>x.id===S.selTemplate); return t?{stops:t.stops,save:()=>Store.saveConfig(S.config),obj:t,kind:"template"}:null; }
+  const s=S.schedules[S.selSchedule]; return s?{stops:s.stops,save:()=>Store.saveSchedule(s,S.schedules),obj:s,kind:"schedule"}:null;
+}
+
+document.addEventListener("click",async e=>{
+  const nb=e.target.closest("#nav button"); if(nb){ S.view=nb.dataset.view; S.histOpen=false; S.driver=null; render(); return; }
+  const b=e.target.closest("[data-act]"); if(!b) return;
+  const act=b.dataset.act, i=Number(b.dataset.i), tgt=currentTarget();
+  switch(act){
+    case "goto": e.preventDefault(); S.view=b.dataset.view; render(); break;
+    case "pick": S.selSchedule=b.dataset.id; render(); recalc(currentTarget()); break;
+    case "pickTpl": S.selTemplate=b.dataset.id; render(); recalc(currentTarget()); break;
+    case "histOpen": S.selSchedule=b.dataset.id; S.histOpen=true; render(); break;
+    case "histBack": S.histOpen=false; render(); break;
+    case "insert": tgt.stops.splice(i+1,0,{loc:"",time:"",notes:"",arrived:"",...(tgt.kind==="template"?{sid:uid()}:{})}); tgt.save(); recalc(tgt); break;
+    case "add": tgt.stops.push({loc:"",time:"",notes:"",arrived:"",...(tgt.kind==="template"?{sid:uid()}:{})}); tgt.save(); recalc(tgt); break;
+    case "remove": tgt.stops.splice(i,1); tgt.save(); recalc(tgt); break;
+    case "retry": Calc.failed={}; recalc(tgt); break;
+    case "print": printSchedule(tgt.obj); break;
+    case "driver": S.driver=tgt.obj.id; renderDriver(); break;
+    case "driverClose": S.driver=null; render(); break;
+    case "stamp": { const s=S.schedules[S.driver]; const st=s.stops[i]; const f=b.dataset.f;
+      if(st[f]){ if(!confirm("Clear this time?")) return; st[f]=""; } else st[f]=nowHM();
+      Store.saveSchedule(s,S.schedules); renderDriver(); break; }
+    case "resetTpl": { const t=S.config.templates.find(x=>x.id===tgt.obj.templateId); if(!t) return toast("Template no longer exists.");
+      if(!confirm("Replace this schedule's stops with the template? Completed times will be cleared.")) return;
+      tgt.obj.stops=newScheduleFromTemplate(t,tgt.obj.date).stops; tgt.save(); recalc(tgt); break; }
+    case "saveTpl": { const t=S.config.templates.find(x=>x.id===tgt.obj.templateId); if(!t) return toast("Template no longer exists.");
+      if(!confirm(`Overwrite "${t.name}" with this schedule's stops, times and notes?`)) return;
+      const prevBySid={}; t.stops.forEach(x=>{ if(x.sid) prevBySid[x.sid]=x; });
+      const kept=t.stops.filter(x=>!isDue(x,tgt.obj.date)&&x.sid&&!tgt.obj.stops.some(y=>y.sid===x.sid));
+      t.stops=tgt.obj.stops.map(s=>{ const p=s.sid&&prevBySid[s.sid]; return {loc:s.loc,time:s.time,notes:s.notes,sid:s.sid||uid(),...(p&&p.freq!==undefined?{freq:p.freq}:{}),...(p&&p.anchor?{anchor:p.anchor}:{})}; });
+      kept.forEach(x=>t.stops.splice(Math.max(1,t.stops.length-1),0,x));
+      Store.saveConfig(S.config); toast("Template updated."+(kept.length?` Kept ${kept.length} stop${kept.length>1?"s":""} that skip this week.`:"")); break; }
+    case "delSchedule": if(!confirm(`Delete ${tgt.obj.title}? This can't be undone.`)) return;
+      delete S.schedules[tgt.obj.id]; Store.deleteSchedule(tgt.obj.id,S.schedules); S.selSchedule=null; S.histOpen=false; render(); break;
+    case "testScript": {
+      if(!mapsKey()) return toast("Enter the API key first.");
+      toast("Testing…",8000);
+      try{ const m=await fetchRouteMinutes("753 Country Lane Paradise Pa 17562","539 Short Rd Paradise Pa 17562");
+        toast(`Key works. Shop to Solly's Eggs: ${Math.round(m)} min (before truck factor).`,5000);
+      }catch(e){ toast("Key test failed: "+e.message,8000); }
+      break; }
+    case "install": Install.run(); break;
+    case "signOut": e.preventDefault(); S.driver=null; S.view=""; await Store.signOut(); break;
+    case "openFile": e.preventDefault(); S.fileFor=b.dataset.id; S.view="file"; render(); window.scrollTo(0,0); break;
+    case "backDrivers": S.view="access"; render(); break;
+    case "docFilter": S.docFilter=b.dataset.k; render(); break;
+    case "uploadDoc": {
+      const driverId=b.dataset.id, name=$("#upName").value.trim(), file=$("#upFile").files[0];
+      if(!name) return toast("Enter what the document is, like DOT medical card.");
+      if(!file) return toast("Choose a photo or PDF first.");
+      b.disabled=true; toast("Uploading…",20000);
+      try{
+        const f=await fileToBase64(file);
+        if(f.base64.length>9.5e6) throw new Error("That file is too large. Try a smaller PDF or a photo.");
+        await Store.uploadDoc({driverId, name, expires:$("#upExp").value||"", notes:$("#upNotes").value.trim(), fileName:f.fileName, mime:f.mime, size:Math.round(f.base64.length*0.75), alertsSent:[]}, f.base64);
+        toast("Uploaded.");
+        ["#upName","#upExp","#upNotes","#upFile"].forEach(q=>{ const x=$(q); if(x) x.value=""; });
+      }catch(err){ toast("Upload failed: "+err.message,8000); }
+      finally{ b.disabled=false; }
+      break; }
+    case "viewDoc": {
+      const d=S.docs[b.dataset.id]; if(!d) return;
+      const w=window.open("","_blank");
+      try{
+        const base64=await Store.readDocFile(d.id);
+        const bin=atob(base64), bytes=new Uint8Array(bin.length); for(let k=0;k<bin.length;k++) bytes[k]=bin.charCodeAt(k);
+        const url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));
+        if(w) w.location.href=url; else { const a=document.createElement("a"); a.href=url; a.download=d.fileName||"document"; a.click(); }
+      }catch(err){ if(w) w.close(); toast("Couldn't open it: "+err.message,6000); }
+      break; }
+    case "editExp": {
+      const d=S.docs[b.dataset.id]; if(!d) return;
+      const v=prompt(`New expiration date for ${d.name} (month/day/year), or leave empty for none:`, d.expires?fmtDate(d.expires):"");
+      if(v===null) return;
+      let exp="";
+      if(v.trim()){ const m=v.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/); if(!m) return toast("Use month/day/year, like 1/15/2027.");
+        const y=m[3].length===2?"20"+m[3]:m[3]; exp=`${y}-${pad(m[1])}-${pad(m[2])}`; }
+      try{ await Store.updateDoc(d.id,{expires:exp, alertsSent:[]}); toast("Expiration date updated."); }catch(err){ toast("Couldn't save: "+err.message); }
+      break; }
+    case "delDoc": {
+      const d=S.docs[b.dataset.id]; if(!d) return;
+      if(!confirm(`Delete ${d.name} for ${driverById(d.driverId)?.name||"this driver"}? This can't be undone.`)) return;
+      try{ await Store.deleteDoc(d.id); toast("Deleted."); }catch(err){ toast("Couldn't delete: "+err.message); }
+      break; }
+    case "createLogin": {
+      const username=$("#newUser").value.trim().toLowerCase(), password=$("#newPass").value;
+      if(!/^[a-z0-9._-]{3,30}$/.test(username)) return toast("Username: 3 to 30 letters or numbers, no spaces.");
+      if(password.length<8) return toast("Password must be at least 8 characters.");
+      b.disabled=true;
+      try{ await callFn("manage-users",{action:"create",kind:"driver",username,password,driverId:b.dataset.id,name:driverById(b.dataset.id)?.name||username});
+        toast(`Login created. Give them: username ${username}, and the password you chose.`,9000); }
+      catch(err){ toast("Couldn't create the login: "+err.message,8000); }
+      finally{ b.disabled=false; }
+      break; }
+    case "addOffice": {
+      const name=$("#offName").value.trim(), email=$("#offEmail").value.trim().toLowerCase(), password=$("#offPass").value;
+      if(!name||!email.includes("@")) return toast("Enter a name and email.");
+      if(password.length<8) return toast("Password must be at least 8 characters.");
+      b.disabled=true;
+      try{ await callFn("manage-users",{action:"create",kind:"office",email,password,name}); toast("Office login added."); }
+      catch(err){ toast("Couldn't add it: "+err.message,8000); }
+      finally{ b.disabled=false; }
+      break; }
+    case "setPassword": {
+      const pw=prompt("New password (8 or more characters):"); if(pw===null) return;
+      if(pw.length<8) return toast("Password must be at least 8 characters.");
+      try{ await callFn("manage-users",{action:"setPassword",uid:b.dataset.uid,password:pw}); toast("Password changed."); }
+      catch(err){ toast("Couldn't change it: "+err.message,8000); }
+      break; }
+    case "toggleLogin": {
+      const on=b.dataset.on==="1";
+      if(!on&&!confirm("Turn this login off? They won't be able to sign in until you turn it back on.")) return;
+      try{ await callFn("manage-users",{action:"setActive",uid:b.dataset.uid,active:on}); toast(on?"Login turned on.":"Login turned off."); }
+      catch(err){ toast("Couldn't change it: "+err.message,8000); }
+      break; }
+    case "textRoute": {
+      const sc=tgt?.obj; if(!sc) return;
+      b.disabled=true;
+      try{
+        const pv=await callTexts({action:"preview",scheduleId:sc.id});
+        if(!confirm(`Text this to ${pv.driver} at ${fmtPhone(pv.to)}?\n\n${pv.text}`)) return;
+        let res;
+        try{ res=await callTexts({action:"send",scheduleId:sc.id}); }
+        catch(err){ if(/2 minutes/.test(err.message)&&confirm(err.message+" Send again anyway?")) res=await callTexts({action:"send",scheduleId:sc.id,force:true}); else throw err; }
+        toast(`Route texted to ${res.driver}.`,4000);
+      }catch(err){ toast("Text not sent: "+err.message,8000); }
+      finally{ b.disabled=false; }
+      break; }
+    case "textChanges": {
+      const sc=tgt?.obj; if(!sc) return;
+      b.disabled=true;
+      try{
+        const pv=await callTexts({action:"previewChanges",scheduleId:sc.id});
+        if(!confirm(`Text this to ${pv.driver} at ${fmtPhone(pv.to)}?\n\n${pv.text}`)) return;
+        const res=await callTexts({action:"changes",scheduleId:sc.id});
+        toast(`Changes texted to ${res.driver}.`,4000);
+      }catch(err){ toast("Text not sent: "+err.message,8000); }
+      finally{ b.disabled=false; }
+      break; }
+    case "testText": {
+      const to=$("#testPhone")?.value; if(!to) return toast("Enter a cell number for the test.");
+      try{ const r=await callTexts({action:"test",to}); toast(`Test text sent to ${fmtPhone(r.to)}.`,5000); }
+      catch(err){ toast("Test failed: "+err.message,9000); }
+      break; }
+    case "newOneOff": openOneOffForm(); break;
+    case "ooCancel": $("#oneOffModal")?.remove(); break;
+    case "ooCreate": { const date=$("#ooDate").value; if(!date) return toast("Pick a date.");
+      const id=createOneOff({name:$("#ooName").value.trim(),date,driverId:$("#ooDriver").value,from:$("#ooFrom").value});
+      $("#oneOffModal")?.remove(); S.view="week"; S.selSchedule=id; render(); recalc(currentTarget());
+      if(date<ymd(weekStart(0))) toast("That date is in a past week, so it's filed under History."); break; }
+    case "addDriver": { const name=prompt("Driver's name"); if(!name||!name.trim()) return;
+      const d={id:uid(),name:name.trim(),active:true,kinds:["deliveries"]}; (S.config.drivers=S.config.drivers||[]).push(d); S.accessFor=d.id; Store.saveConfig(S.config); render(); break; }
+    case "delDriver": { const d=driverById(b.dataset.id); if(!d) return;
+      const n=Object.values(S.schedules).filter(x=>schedDriverId(x)===d.id&&!isPast(x)).length;
+      if(!confirm(`Remove ${d.name}?${n?` Their ${n} upcoming schedule${n>1?"s":""} will show as Unassigned.`:""}`)) return;
+      S.config.drivers=S.config.drivers.filter(x=>x.id!==d.id);
+      S.config.templates.forEach(t=>{ if(t.driverId===d.id) t.driverId=""; });
+      Store.saveConfig(S.config); S.view="access"; render(); toast("Removed. Tip: marking a driver inactive keeps their file instead."); break; }
+    case "cardFor": S.accessFor=b.dataset.id; render(); $("#qrCard")?.scrollIntoView({behavior:"smooth"}); break;
+    case "copyLink": try{ await navigator.clipboard.writeText(driverLink()); toast("Driver link copied."); }catch(err){ prompt("Copy this link:",driverLink()); } break;
+    case "printAccess": printAccess(); break;
+    case "driverOpen": S.driver=b.dataset.id; renderDriver(); break;
+    case "addLoc": { const l={id:uid(),name:"New location",address:"",onSite:10}; S.config.locations.push(l); Store.saveConfig(S.config); render();
+      setTimeout(()=>{ const el=document.querySelector(`[data-f="locName"][data-id="${l.id}"]`); el?.focus(); el?.select(); },0); break; }
+    case "delLoc": { const id=b.dataset.id, l=locById(id);
+      const used=S.config.templates.filter(t=>t.stops.some(s=>s.loc===id)).map(t=>t.name);
+      if(!confirm(`Delete ${l.name}?${used.length?"\nIt's used in: "+used.join(", "):""}`)) return;
+      S.config.locations=S.config.locations.filter(x=>x.id!==id); Store.saveConfig(S.config); render(); break; }
+    case "clearCache": if(!confirm("Get fresh drive times from Google and recalculate this week's and next week's schedules?")) return;
+      Object.keys(S.config.driveCache).forEach(k=>{ if(!S.config.driveCache[k].manual) delete S.config.driveCache[k]; }); Calc.failed={}; Store.saveConfig(S.config); recalcAll(); break;
+    case "export": { const blob=new Blob([JSON.stringify({config:S.config,schedules:S.schedules,profiles:S.profiles},null,2)],{type:"application/json"});
+      const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`driver-hub-backup-${todayYmd()}.json`; a.click(); break; }
+  }
+});
+
+document.addEventListener("change",e=>{
+  const el=e.target, f=el.dataset.f; if(!f) return;
+  const i=Number(el.dataset.i), cfg=S.config, st=cfg.settings;
+  const tgt=currentTarget();
+  switch(f){
+    case "loc": case "time":
+      tgt.stops[i][f]=el.value; tgt.save(); recalc(tgt); break;
+    case "freq": case "anchor": {
+      const st=tgt.stops[i], tpl=tgt.obj;
+      if(f==="freq"){
+        st.freq=Number(el.value);
+        if(st.freq>1&&!st.anchor) st.anchor=upcomingTplDates(tpl,1)[0];
+        if(st.freq<=1) delete st.anchor;
+      } else st.anchor=el.value;
+      if(!st.sid) st.sid=uid();
+      Store.saveConfig(cfg);
+      const ch=applyFreqToUpcoming(tpl,st);
+      ch.forEach(sc=>recalc({stops:sc.stops,save:()=>Store.saveSchedule(sc,S.schedules),obj:sc,kind:"schedule"}));
+      render();
+      const nm=locById(st.loc)?.name||"Stop";
+      const nd=nextDueDate(st,tpl);
+      toast(`${nm}: ${freqLabel(st).toLowerCase()}${nd?`, next ${scheduleTitle(nd)}`:""}.${ch.length?` Updated ${ch.length} upcoming schedule${ch.length>1?"s":""}.`:""}`,5000);
+      break; }
+    case "showArrived": st.showArrived=el.checked; Store.saveConfig(cfg); render(); break;
+    case "notes": case "arrived":
+      tgt.stops[i][f]=el.value; tgt.save(); render(); break;
+    case "histFilter": S.histFilter=el.value; render(); break;
+    case "tplName": tgt.obj.name=el.value; Store.saveConfig(cfg); render(); break;
+    case "locName": case "locAddr": case "locSite": {
+      const l=locById(el.dataset.id); if(!l) return;
+      if(f==="locName") l.name=el.value.trim(); if(f==="locAddr") l.address=el.value.trim(); if(f==="locSite") l.onSite=Math.max(0,Number(el.value)||0);
+      Store.saveConfig(cfg); if(f!=="locName"){ Calc.failed={}; recalcAll(); } break; }
+    case "mapsKey": st.mapsKey=el.value.trim(); Calc.failed={}; Store.saveConfig(cfg); render(); toast("Key saved."); recalcAll(); break;
+    case "schDriver": tgt.obj.driverId=el.value; tgt.save(); render(); break;
+    case "ooName": tgt.obj.name=el.value.trim()||"One-off pickup"; tgt.save(); render(); break;
+    case "ooDate": if(!el.value) return; tgt.obj.date=el.value; tgt.obj.title=scheduleTitle(el.value); tgt.save();
+      if(isPast(tgt.obj)){ toast("Moved to History (past week)."); S.selSchedule=null; } render(); break;
+    case "tplDriver": tgt.obj.driverId=el.value; Store.saveConfig(cfg); render(); break;
+    case "drvPhone": { const d=driverById(el.dataset.id); if(!d) break; const digits=el.value.replace(/\D/g,"");
+      if(digits&&!(digits.length===10||(digits.length===11&&digits[0]==="1"))){ toast("Enter a 10-digit cell number."); break; }
+      Store.saveProfile(d.id,{phone:digits.replace(/^1(?=\d{10}$)/,"")}); break; }
+    case "pf": { const k=el.dataset.k; let v=el.value.trim();
+      if(k==="phone"||k==="emergencyPhone"){ const digits=v.replace(/\D/g,""); if(digits&&!(digits.length===10||(digits.length===11&&digits[0]==="1"))){ toast("Enter a 10-digit phone number."); break; } v=digits.replace(/^1(?=\d{10}$)/,""); }
+      Store.saveProfile(el.dataset.id,{[k]:v}); toast("Saved."); break; }
+    case "drvActive": { const d=driverById(el.dataset.id); if(!d) break; d.active=el.checked; Store.saveConfig(cfg); render(); break; }
+    case "drvKind": { const d=driverById(el.dataset.id); if(!d) break; const set=new Set(d.kinds||[]); el.checked?set.add(el.dataset.k):set.delete(el.dataset.k); d.kinds=[...set]; Store.saveConfig(cfg); break; }
+    case "showInactive": S.showInactive=el.checked; render(); break;
+    case "alertPhones": { const list=el.value.split(",").map(x=>x.replace(/\D/g,"").replace(/^1(?=\d{10}$)/,"")).filter(Boolean);
+      if(list.some(x=>x.length!==10)){ toast("Each number needs 10 digits."); break; }
+      st.alertPhones=list; Store.saveConfig(cfg); toast("Saved."); break; }
+    case "alertDays": { const set=new Set(st.alertDays||[60,30,7]); const n=Number(el.dataset.n); el.checked?set.add(n):set.delete(n); st.alertDays=[...set].sort((a,b)=>b-a); Store.saveConfig(cfg); break; }
+    case "alertDriver": st.alertDriver=el.checked; Store.saveConfig(cfg); break;
+    case "autoText": st.autoText=el.checked; Store.saveConfig(cfg); toast(el.checked?"Automatic route texts on.":"Automatic route texts off."); break;
+    case "changeTexts": st.changeTexts=el.checked; Store.saveConfig(cfg); render(); toast(el.checked?"Change texts on.":"Change texts off."); break;
+    case "textLeadMin": st.textLeadMin=Number(el.value); Store.saveConfig(cfg); break;
+    case "drvName": { const d=driverById(el.dataset.id); if(d&&el.value.trim()){ d.name=el.value.trim(); Store.saveConfig(cfg); render(); } break; }
+    case "accessFor": S.accessFor=el.value; render(); break;
+    case "driverSwitch": S.driverId=el.value; try{ el.value?localStorage.setItem("dm_driver",el.value):localStorage.removeItem("dm_driver"); }catch(e){} render(); break;
+    case "siteUrl": st.siteUrl=el.value.trim(); Store.saveConfig(cfg); render(); break;
+    case "factor": st.factor=Number(el.value)||1; Store.saveConfig(cfg); recalcAll(); break;
+    case "roundTo": st.roundTo=Number(el.value); Store.saveConfig(cfg); recalcAll(); break;
+    case "import": {
+      const file=el.files[0]; if(!file) return;
+      file.text().then(txt=>{
+        const data=JSON.parse(txt); if(!data.config) throw new Error("Not a backup file");
+        if(!confirm("Replace everything with this backup?")) return;
+        S.config=data.config;
+        S.config.settings=Object.assign({},buildSeedConfig().settings,S.config.settings||{});
+        Object.entries(data.profiles||{}).forEach(([id,pf])=>Store.saveProfile(id,pf));
+        S.schedules=data.schedules||{};
+        Object.values(S.schedules).forEach(sc=>{ if(sc.driverId===undefined) sc.driverId=schedDriverId(sc)||""; });
+        migrateProfiles();
+        Store.saveConfig(S.config);
+        Object.values(S.schedules).forEach(sc=>Store.saveSchedule(sc));
+        render(); toast(`Backup restored: ${(S.config.drivers||[]).length} drivers, ${Object.keys(S.schedules).length} schedules.`,6000);
+      }).catch(err=>toast("Import failed: "+err.message));
+      break; }
+  }
+});
+
+/* ================= Drag to reorder (mouse + touch) ================= */
+(()=>{
+  let drag=null;
+  function rowsOf(tbody){ return [...tbody.querySelectorAll("tr[data-row]")]; }
+  function clearMarks(){ document.querySelectorAll(".drop-before,.drop-after").forEach(r=>r.classList.remove("drop-before","drop-after")); }
+  document.addEventListener("pointerdown",e=>{
+    const h=e.target.closest("[data-drag]"); if(!h) return;
+    e.preventDefault();
+    const tr=h.closest("tr"), tbody=tr.parentElement;
+    drag={from:Number(h.dataset.drag), to:Number(h.dataset.drag), tbody, tr, id:e.pointerId};
+    h.setPointerCapture(e.pointerId);
+    tr.classList.add("dragging"); document.body.classList.add("is-dragging");
+  });
+  document.addEventListener("pointermove",e=>{
+    if(!drag||e.pointerId!==drag.id) return;
+    const rows=rowsOf(drag.tbody); clearMarks();
+    let to=rows.length-1;
+    for(let k=0;k<rows.length;k++){ const r=rows[k].getBoundingClientRect(); if(e.clientY<r.top+r.height/2){ to=k; break; } }
+    const last=rows[rows.length-1].getBoundingClientRect();
+    const after=e.clientY>=last.top+last.height/2;
+    // "to" = final index of the dragged row after the move
+    let target = after ? rows.length-1 : (to>drag.from ? to-1 : to);
+    drag.to=target;
+    if(target!==drag.from){
+      if(after) rows[rows.length-1].classList.add("drop-after");
+      else rows[to].classList.add("drop-before");
+    }
+    // auto-scroll near screen edges
+    if(e.clientY<60) window.scrollBy(0,-12); else if(e.clientY>window.innerHeight-60) window.scrollBy(0,12);
+  });
+  function end(e){
+    if(!drag||e.pointerId!==drag.id) return;
+    const {from,to}=drag; drag.tr.classList.remove("dragging"); document.body.classList.remove("is-dragging"); clearMarks(); drag=null;
+    if(from===to) return;
+    const tgt=currentTarget(); if(!tgt) return;
+    const [item]=tgt.stops.splice(from,1); tgt.stops.splice(to,0,item);
+    tgt.save(); recalc(tgt);
+  }
+  document.addEventListener("pointerup",end);
+  document.addEventListener("pointercancel",e=>{ if(drag&&e.pointerId===drag.id){ drag.tr.classList.remove("dragging"); document.body.classList.remove("is-dragging"); clearMarks(); drag=null; } });
+})();
+
+/* ================= Install as an app ================= */
+const Install = {
+  prompt:null,
+  standalone(){ return matchMedia("(display-mode: standalone)").matches || navigator.standalone===true; },
+  ios(){ return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==="MacIntel" && navigator.maxTouchPoints>1); },
+  android(){ return /Android/i.test(navigator.userAgent); },
+  /* Always offer help unless it's already running as an installed app */
+  canOffer(){ return !this.standalone(); },
+  refresh(){ const b=$("#installBtn"); if(b) b.hidden=!this.canOffer(); },
+  async run(){
+    if(this.prompt){
+      try{
+        this.prompt.prompt(); const r=await this.prompt.userChoice; this.prompt=null; this.refresh();
+        if(r.outcome==="accepted") toast("Installed. Look for the icon on your home screen.");
+        render(); return;
+      }catch(e){ this.prompt=null; /* fall through to manual steps */ }
+    }
+    const name="DM Hub";
+    let steps;
+    if(this.ios()) steps=`<li><b>Safari:</b> tap the <b>Share</b> button (square with an up arrow) at the bottom.<br><b>Chrome:</b> tap the <b>Share</b> icon at the right of the address bar.</li>
+      <li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>`;
+    else if(this.android()) steps=`<li>Tap Chrome's <b>⋮</b> menu (top right).</li>
+      <li>Tap <b>Add to Home screen</b> (or <b>Install app</b>).</li><li>Tap <b>Install</b> or <b>Add</b>.</li>`;
+    else steps=`<li>Click the <b>install icon</b> at the right end of Chrome's address bar (a monitor with a down arrow).</li>
+      <li>Or open Chrome's <b>⋮</b> menu &gt; <b>Cast, save, and share</b> &gt; <b>Install page as app</b>.</li><li>Click <b>Install</b>.</li>`;
+    const box=document.createElement("div"); box.className="modal-bg";
+    box.innerHTML=`<div class="modal"><h3>Save ${name} as an app</h3><ol>${steps}</ol>
+      <p class="muted" style="font-size:13px;margin:0 0 12px">Don't see the option? Refresh the page once, then try again.</p>
+      <button class="btn primary" style="width:100%">Got it</button></div>`;
+    box.addEventListener("click",e=>{ if(e.target===box||e.target.closest("button")) box.remove(); });
+    document.body.appendChild(box);
+  }
+};
+/* Don't call preventDefault: let Chrome show its own install prompt and menu option too */
+window.addEventListener("beforeinstallprompt",e=>{ Install.prompt=e; Install.refresh(); });
+window.addEventListener("appinstalled",()=>{ Install.prompt=null; Install.refresh(); toast("Installed."); });
+if("serviceWorker" in navigator && location.protocol.startsWith("http")){
+  window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+}
+
+/* ================= Boot ================= */
+Store.init(({config,schedules,first})=>{
+  S.config=config; S.schedules=schedules;
+  S.config.settings=Object.assign({mapsKey:"",factor:1.3,roundTo:15,siteUrl:"",showArrived:true,autoText:false,textLeadMin:120,changeTexts:true},S.config.settings||{});
+  S.config.driveCache=S.config.driveCache||{};
+  S.config.drivers=S.config.drivers||[]; S.config.templates=S.config.templates||[]; S.config.locations=S.config.locations||[];
+  if(Auth.role==="office"){
+    ensureMonTue(); migrateDrivers();
+    if(first){ migrateProfiles(); ensureWeekly(); setTimeout(recalcAll,0); }
+  } else if(first){
+    S.view="myroutes"; S.driverId=Auth.driverId;
+    const t=upcomingSchedules().filter(x=>x.date===todayYmd()); if(t.length===1) S.driver=t[0].id;
+  }
+  const a=document.activeElement;
+  if(!first && a && a.matches("input,select,textarea") && $("#app").contains(a)) return; // don't clobber typing
+  render();
+}).catch(err=>{ $("#app").innerHTML=""; showGate("error",err.message); });
+
+/* Roll over to the new week if the page is left open */
+setInterval(()=>{ if(S.config&&Auth.role==="office"){ const before=Object.keys(S.schedules).length; ensureWeekly(); if(Object.keys(S.schedules).length!==before) render(); } }, 30*60*1000);
+</script>
+</body>
+</html>

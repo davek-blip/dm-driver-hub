@@ -426,6 +426,8 @@ const Store = (()=>{
     let back=[];
     c.drivers=c.drivers||[]; c.locations=c.locations||[]; c.settings=c.settings||{};
     (serverCfg.drivers||[]).forEach(d=>{ if(!c.drivers.some(x=>x.id===d.id)&&!removals.drivers.has(d.id)){ c.drivers.push(clone(d)); back.push(d.name); } });
+    c.templates=c.templates||[];
+    (serverCfg.templates||[]).forEach(t=>{ if(!c.templates.some(x=>x.id===t.id)){ c.templates.push(clone(t)); back.push(t.name); } });
     (serverCfg.locations||[]).forEach(l=>{ if(!c.locations.some(x=>x.id===l.id)&&!removals.locations.has(l.id)){ c.locations.push(clone(l)); back.push(l.name); } });
     const req=c.settings.requiredDocs=c.settings.requiredDocs||[];
     ((serverCfg.settings||{}).requiredDocs||[]).forEach(r=>{ const k=norm(r.name); if(!req.some(x=>norm(x.name)===k)&&!removals.req.has(k)){ req.push(clone(r)); back.push(r.name); } });
@@ -765,18 +767,26 @@ function legInfo(a,b){
 }
 /* Schedule times: shop departure + time on site + truck-adjusted drive, rounded up.
    Each stop's time is when Bob is due there; he leaves after its time on site. */
+/* A stop whose location has no address (like a fuel stop) has no drive time of its own:
+   it adds its minutes on site, and the drive is measured from the stop before it to the stop after it. */
+function isTimeOnly(loc){ return !!loc && !String(loc.address||"").trim(); }
 function computeTimes(stops){
   const round=Number(S.config.settings.roundTo)||1;
-  let t=null, prev=null; const times=[]; const missing=[];
+  let t=null, prev=null, extra=0; const times=[]; const missing=[];
   stops.forEach((s,i)=>{
     const loc=locById(s.loc);
     if(i===0){ t=toMin(s.time); prev=loc||null; times.push(s.time); return; }
     if(!loc){ times.push(""); return; }
+    if(isTimeOnly(loc)){
+      if(t==null||!prev){ times.push(""); return; }
+      times.push(fromMin(Math.ceil((t+(Number(prev.onSite)||0)+extra)/round)*round));
+      extra+=Number(loc.onSite)||0; return;
+    }
     const leg=prev?legInfo(prev.address,loc.address):null;
     if(prev&&!leg) missing.push({k:legKey(prev.address,loc.address),a:prev.address,b:loc.address});
-    if(t==null||!prev||!leg){ times.push(""); prev=loc; t=null; return; }
-    const sched=Math.ceil((t+(Number(prev.onSite)||0)+leg.min)/round)*round;
-    times.push(fromMin(sched)); t=sched; prev=loc;
+    if(t==null||!prev||!leg){ times.push(""); prev=loc; t=null; extra=0; return; }
+    const sched=Math.ceil((t+(Number(prev.onSite)||0)+extra+leg.min)/round)*round;
+    times.push(fromMin(sched)); t=sched; prev=loc; extra=0;
   });
   return {times, missing};
 }
@@ -847,26 +857,51 @@ function openOneOffForm(){
     <label class="f"><span>Name</span><input type="text" id="ooName" placeholder="One-off pickup"></label>
     <label class="f"><span>Date</span><input type="date" id="ooDate" value="${todayYmd()}"></label>
     <label class="f"><span>Driver</span><select id="ooDriver">${driverOptions(S.config.drivers?.[0]?.id||"")}</select></label>
-    <label class="f"><span>Start with</span><select id="ooFrom"><option value="">Blank (shop, then add stops)</option>${S.config.templates.map(t=>`<option value="${t.id}">Copy of ${esc(t.name)}</option>`).join("")}</select></label>
+    <label class="f"><span>Start with</span><select id="ooFrom"><option value="">Blank (shop, then add stops)</option>${tplOrder().map(t=>`<option value="${t.id}">Copy of ${esc(tplLabel(t))}</option>`).join("")}</select></label>
     <div class="row"><button class="btn" data-act="ooCancel">Cancel</button><div class="spacer"></div><button class="btn primary" data-act="ooCreate">Create</button></div></div>`;
   box.addEventListener("click",e=>{ if(e.target===box) box.remove(); });
   document.body.appendChild(box);
   setTimeout(()=>$("#ooName")?.focus(),0);
 }
 
-/* Only Monday and Tuesday templates, always present */
-function ensureMonTue(){
-  const seed=buildSeedConfig(); let changed=false;
-  ["mon","tue"].forEach((id,k)=>{
-    let t=S.config.templates.find(x=>x.id===id);
-    if(!t){ S.config.templates.push(seed.templates[k]); changed=true; }
-    else if(Number(t.weekday)!==k+1){ t.weekday=k+1; changed=true; }
-  });
-  const before=S.config.templates.length;
-  S.config.templates=S.config.templates.filter(x=>x.id==="mon"||x.id==="tue").sort((a,b)=>a.weekday-b.weekday);
-  if(ensureSids()) changed=true;
-  if(changed||before!==S.config.templates.length) Store.saveConfig(S.config);
+function openTplForm(fromId){
+  const src=fromId?S.schedules[fromId]:null;
+  const wd=src?parseYmd(src.date).getDay():1;
+  const firstDates=w=>{ const out=[]; for(let k=0;k<6;k++){ const d=weekStart(k); d.setDate(d.getDate()+dayOffset(w)); const y=ymd(d); if(y>=todayYmd()&&(!src||y>src.date)) out.push(y); } return out.slice(0,4); };
+  const box=document.createElement("div"); box.className="modal-bg"; box.id="tplModal";
+  const dates=w=>firstDates(w).map(d=>`<option value="${d}">${esc(scheduleTitle(d))}</option>`).join("");
+  box.innerHTML=`<div class="modal"><h3>${src?"Save as a template":"New template"}</h3>
+    ${src?`<p class="muted" style="margin-top:0">Copies the stops, order, departure time and notes. ${esc(src.name)} itself stays as it is.</p>`:""}
+    <label class="f"><span>Name</span><input type="text" id="tfName" value="${esc(src?src.name:"")}" placeholder="e.g. Wednesday north route"></label>
+    <label class="f"><span>Day</span><select id="tfDay">${[1,2,3,4,5,6,0].map(w=>`<option value="${w}" ${w===wd?"selected":""}>${DAY_NAMES[w]}</option>`).join("")}</select></label>
+    <label class="f"><span>Default driver</span><select id="tfDriver">${driverOptions(src?schedDriverId(src):(S.config.drivers?.[0]?.id||""))}</select></label>
+    <label class="f"><span>First run</span><select id="tfStart">${dates(wd)}</select></label>
+    <div class="row"><button class="btn" data-act="tfCancel">Cancel</button><div class="spacer"></div><button class="btn primary" data-act="tfCreate" data-from="${src?esc(src.id):""}">Save template</button></div></div>`;
+  box.addEventListener("click",e=>{ if(e.target===box) box.remove(); });
+  box.addEventListener("change",e=>{ if(e.target.id==="tfDay") $("#tfStart").innerHTML=dates(Number(e.target.value)); });
+  document.body.appendChild(box);
+  setTimeout(()=>$("#tfName")?.focus(),0);
 }
+function createTemplate({name,weekday,driverId,startDate,fromId}){
+  const src=fromId?S.schedules[fromId]:null;
+  const shop=S.config.locations.find(l=>l.name==="Depart from Shop")?.id||"";
+  const ret=S.config.locations.find(l=>/^Return to shop/i.test(l.name))?.id||shop;
+  const stops=src ? src.stops.filter(x=>x.loc).map((x,i)=>({loc:x.loc,time:i===0?x.time:"",notes:x.notes||"",sid:uid()}))
+                  : [{loc:shop,time:"09:00",notes:"",sid:uid()},{loc:"",time:"",notes:"",sid:uid()},{loc:ret,time:"",notes:"",sid:uid()}];
+  const t={id:"t"+uid(), name:name||"New route", weekday:Number(weekday), driverId:driverId||"", stops, startDate:startDate||"", paused:false, createdAt:Date.now()};
+  S.config.templates.push(t); Store.saveConfig(S.config);
+  return t;
+}
+/* Templates: any weekday, any number. Nothing is ever removed here; only starter Monday/Tuesday are added to an empty list. */
+function ensureMonTue(){
+  let changed=false;
+  if(!S.config.templates.length){ S.config.templates.push(...buildSeedConfig().templates); changed=true; }
+  if(ensureSids()) changed=true;
+  if(changed) Store.saveConfig(S.config);
+}
+function dayOffset(weekday){ return (Number(weekday)+6)%7; } /* Monday 0 ... Sunday 6 */
+function tplOrder(){ return [...S.config.templates].sort((a,b)=>dayOffset(a.weekday)-dayOffset(b.weekday)||String(a.name).localeCompare(String(b.name))); }
+function tplLabel(t){ return `${DAY_NAMES[t.weekday]}: ${t.name}`; }
 /* Monday of the current week (Mon-Sun weeks) */
 function weekStart(offsetWeeks=0){ const d=new Date(); d.setHours(0,0,0,0); d.setDate(d.getDate()-((d.getDay()+6)%7)+offsetWeeks*7); return d; }
 
@@ -888,7 +923,7 @@ function isDue(st,dateStr){
 /* Next few dates this template runs, starting this week */
 function tplDates(tpl,count){
   const out=[];
-  for(let w=0;w<count;w++){ const d=weekStart(w); d.setDate(d.getDate()+Number(tpl.weekday)-1); out.push(ymd(d)); }
+  for(let w=0;w<count;w++){ const d=weekStart(w); d.setDate(d.getDate()+dayOffset(tpl.weekday)); out.push(ymd(d)); }
   return out;
 }
 function upcomingTplDates(tpl,count){ return tplDates(tpl,count+1).filter(d=>d>=todayYmd()).slice(0,count); }
@@ -922,10 +957,11 @@ function applyFreqToUpcoming(tpl,st){
   changed.forEach(sc=>Store.saveSchedule(sc,S.schedules));
   return changed;
 }
-/* The four schedules the app keeps: this week's and next week's Monday and Tuesday */
+/* This week's and next week's run of every template that isn't paused (and has reached its first week) */
 function activeDates(){
   const out=[];
-  [0,1].forEach(w=>S.config.templates.forEach(t=>{ const d=weekStart(w); d.setDate(d.getDate()+Number(t.weekday)-1); out.push({date:ymd(d),tpl:t}); }));
+  [0,1].forEach(w=>S.config.templates.forEach(t=>{ if(t.paused) return; const d=weekStart(w); d.setDate(d.getDate()+dayOffset(t.weekday)); const date=ymd(d);
+    if(t.startDate&&date<t.startDate) return; out.push({date,tpl:t}); }));
   return out;
 }
 function ensureWeekly(){
@@ -990,7 +1026,7 @@ function stopsTable(stops, mode){
       : `<span class="sched">${s.time?fmt12(s.time):(loc?`<span class="muted">…</span>`:"")}</span>`;
     return `<tr data-row="${i}">
       <td class="num"><span class="handle" data-drag="${i}" title="Drag to reorder">⠿</span>${i+1}</td>
-      <td style="min-width:240px"><select data-f="loc" data-i="${i}">${locOptions(s.loc)}</select>${loc?`<div class="addr">${esc(loc.address)} · ${loc.onSite} min on site</div>`:""}</td>
+      <td style="min-width:240px"><select data-f="loc" data-i="${i}">${locOptions(s.loc)}</select>${loc?(isTimeOnly(loc)?`<div class="addr">No address · adds ${loc.onSite} min, no drive time</div>`:`<div class="addr">${esc(loc.address)} · ${loc.onSite} min on site</div>`):""}</td>
       <td>${timeCell}</td>
       <td style="min-width:200px"><input type="text" data-f="notes" data-i="${i}" value="${esc(s.notes)}" placeholder="Notes"></td>
       ${isTpl?`<td class="freq">${i===0?`<span class="muted" style="font-size:13px">Every run</span>`:freqCell(s,i,tplObj)}</td>`:""}
@@ -1034,6 +1070,7 @@ function scheduleCard(s){
     <div class="row" style="margin-bottom:12px">
       <div><h2>${isOneOff(s)?`<span class="tag oneoff" style="font-size:13px;vertical-align:middle">One-off</span> `:""}${esc(s.title)}</h2>${isOneOff(s)?"":`<div class="muted">${esc(s.name)}</div>`}</div>
       <div class="spacer"></div>
+      ${isOneOff(s)?`<button class="btn" data-act="saveAsTpl">Save as template</button>`:""}
       <button class="btn" data-act="print">Print</button>
       ${isPast(s)?"":`<button class="btn" data-act="textRoute">Text route</button>`}
       <button class="btn primary" data-act="driver">Driver view</button>
@@ -1076,19 +1113,23 @@ function viewHistory(){
 }
 
 function viewTemplates(){
-  const tpls=S.config.templates;
+  const tpls=tplOrder();
   if(!S.selTemplate||!tpls.find(t=>t.id===S.selTemplate)) S.selTemplate=tpls[0]?.id;
   const t=tpls.find(x=>x.id===S.selTemplate);
-  const chips=tpls.map(x=>`<button class="chip ${x.id===S.selTemplate?"on":""}" data-act="pickTpl" data-id="${x.id}">${DAY_NAMES[x.weekday]}</button>`).join("");
-  if(!t) return `<div class="card empty">No templates.</div>`;
-  return `<div class="chips">${chips}</div>
+  const chips=tpls.map(x=>`<button class="chip ${x.id===S.selTemplate?"on":""}" data-act="pickTpl" data-id="${x.id}" style="${x.paused?"opacity:.6":""}">${esc(tplLabel(x))}${x.paused?` <span class="tag">Paused</span>`:""}<span class="chip-drv">${esc(driverById(x.driverId)?.name||"Unassigned")}</span></button>`).join("");
+  const addBtn=`<button class="chip add" data-act="newTpl">＋ New template</button>`;
+  if(!t) return `<div class="chips">${addBtn}</div><div class="card empty">No templates.</div>`;
+  return `<div class="chips">${chips}${addBtn}</div>
   <div class="card">
-    <div class="row" style="margin-bottom:12px;align-items:flex-end">
-      <h2 style="margin-right:12px">${DAY_NAMES[t.weekday]} template</h2>
+    ${t.paused?`<div class="reqwarn" style="background:#f3f2ef;color:var(--ink);border-color:var(--line)">Paused: no new schedules are made from this template. Everything in it is kept.</div>`:""}
+    <div class="row" style="margin-bottom:12px;align-items:flex-end;gap:12px">
       <label class="f" style="margin:0;flex:1;min-width:200px"><span>Name</span><input type="text" data-f="tplName" value="${esc(t.name)}"></label>
+      <label class="f" style="margin:0"><span>Day</span><select data-f="tplWeekday">${[1,2,3,4,5,6,0].map(w=>`<option value="${w}" ${Number(t.weekday)===w?"selected":""}>${DAY_NAMES[w]}</option>`).join("")}</select></label>
       <label class="f" style="margin:0;min-width:180px"><span>Default driver</span><select data-f="tplDriver">${driverOptions(t.driverId)}</select></label>
+      <label class="f" style="margin:0"><span>First run</span><input type="date" data-f="tplStart" value="${esc(t.startDate||"")}"></label>
+      <button class="btn" data-act="tplPause">${t.paused?"Resume":"Pause"}</button>
     </div>
-    <p class="muted" style="margin:0 0 12px">Set the shop departure time on the first row; every other time is calculated. New ${DAY_NAMES[t.weekday]} schedules are copied from this. Stops default to every week; set a different <b>Frequency</b> and the stop is only added in the weeks it's due (this week's and next week's schedules update right away). "As needed" stops are never added on their own. Other changes here don't touch schedules that already exist; use "Reset from template" on one to pull them in.</p>
+    <p class="muted" style="margin:0 0 12px">Set the shop departure time on the first row; every other time is calculated. New ${DAY_NAMES[t.weekday]} schedules for this route are copied from this. Stops default to every week; set a different <b>Frequency</b> and the stop is only added in the weeks it's due (this week's and next week's schedules update right away). "As needed" stops are never added on their own. Other changes here don't touch schedules that already exist; use "Reset from template" on one to pull them in.</p>
     ${stopsTable(t.stops,"template")}
   </div>`;
 }
@@ -1599,6 +1640,18 @@ document.addEventListener("click",async e=>{
       catch(err){ toast("Test failed: "+err.message,9000); }
       break; }
     case "newOneOff": openOneOffForm(); break;
+    case "newTpl": openTplForm(""); break;
+    case "saveAsTpl": openTplForm(S.selSchedule); break;
+    case "tfCancel": $("#tplModal")?.remove(); break;
+    case "tfCreate": { const name=$("#tfName").value.trim(); if(!name) return toast("Give the template a name.");
+      const startDate=$("#tfStart").value; if(!startDate) return toast("Pick the first run.");
+      const t=createTemplate({name,weekday:$("#tfDay").value,driverId:$("#tfDriver").value,startDate,fromId:b.dataset.from||""});
+      $("#tplModal")?.remove(); S.view="templates"; S.selTemplate=t.id; render();
+      await recalc(currentTarget()); ensureWeekly(); render();
+      toast(`Saved. ${t.name} runs every ${DAY_NAMES[t.weekday]} starting ${scheduleTitle(startDate)}.`,7000); break; }
+    case "tplPause": { const t=S.config.templates.find(x=>x.id===S.selTemplate); if(!t) break;
+      t.paused=!t.paused; Store.saveConfig(S.config); if(!t.paused) ensureWeekly(); render();
+      toast(t.paused?"Paused. No new schedules will be made; schedules already made stay.":"Resumed."); break; }
     case "ooCancel": $("#oneOffModal")?.remove(); break;
     case "ooCreate": { const date=$("#ooDate").value; if(!date) return toast("Pick a date.");
       const id=createOneOff({name:$("#ooName").value.trim(),date,driverId:$("#ooDriver").value,from:$("#ooFrom").value});
@@ -1666,6 +1719,8 @@ document.addEventListener("change",e=>{
     case "ooDate": if(!el.value) return; tgt.obj.date=el.value; tgt.obj.title=scheduleTitle(el.value); tgt.save();
       if(isPast(tgt.obj)){ toast("Moved to History (past week)."); S.selSchedule=null; } render(); break;
     case "tplDriver": tgt.obj.driverId=el.value; Store.saveConfig(cfg); render(); break;
+    case "tplWeekday": tgt.obj.weekday=Number(el.value); Store.saveConfig(cfg); ensureWeekly(); render(); toast("Day changed. Schedules already made keep their dates."); break;
+    case "tplStart": tgt.obj.startDate=el.value||""; Store.saveConfig(cfg); ensureWeekly(); render(); break;
     case "drvPhone": { const d=driverById(el.dataset.id); if(!d) break; const digits=el.value.replace(/\D/g,"");
       if(digits&&!(digits.length===10||(digits.length===11&&digits[0]==="1"))){ toast("Enter a 10-digit cell number."); break; }
       Store.saveProfile(d.id,{phone:digits.replace(/^1(?=\d{10}$)/,"")}); break; }

@@ -170,6 +170,9 @@
   .req.missing,.req.expired{border-color:var(--late);color:var(--late);background:var(--late-soft);font-weight:600}
   .req.ok{border-color:#b9dcc4;color:var(--ok);background:var(--ok-soft)}
   button.req{cursor:pointer}
+  .req.exempt{border-color:var(--line);color:var(--muted);background:#f3f2ef;font-style:italic}
+  table.reqtbl td{vertical-align:middle}
+  table.reqtbl input[type=text]{border:1px solid var(--line);background:#fff}
   .reqwarn{background:var(--late-soft);color:var(--late);border:1px solid #f1c3bd;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-weight:600}
   table.docs td,table.roster td{padding:8px 6px}
   @media (max-width:640px){table.docs .upcol{display:none}}
@@ -316,6 +319,7 @@ const SEED_TEMPLATES = [
 ];
 const DAY_NAMES = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 
+function clone2(x){ return JSON.parse(JSON.stringify(x||{})); }
 function uid(){ return Math.random().toString(36).slice(2,10); }
 
 function buildSeedConfig(){
@@ -339,6 +343,8 @@ function buildSeedConfig(){
 const Store = (()=>{
   const useFirebase = true;
   let db=null, auth=null, onData=()=>{}, saveTimer=null, pendingCfg=null, unsubs=[];
+  let serverCfg=null; const removals={drivers:new Set(),locations:new Set(),req:new Set()};
+  const clone=x=>JSON.parse(JSON.stringify(x));
   function loadScript(src){ return new Promise((res,rej)=>{const s=document.createElement("script");s.src=src;s.onload=res;s.onerror=()=>rej(new Error("Could not load "+src));document.head.appendChild(s);}); }
   function stopListening(){ unsubs.forEach(u=>{ try{u();}catch(e){} }); unsubs=[]; }
 
@@ -374,10 +380,16 @@ const Store = (()=>{
     unsubs.push(cfgRef.onSnapshot(async snap=>{
       if(snap.metadata.hasPendingWrites && cfg) return;
       if(!snap.exists){
-        if(role==="office"){ await cfgRef.set(buildSeedConfig()); return; }
+        /* Only start fresh when Firebase itself confirms there is no data, never from an offline or cached view */
+        if(snap.metadata.fromCache) return;
+        if(role==="office"){
+          let really=false; try{ const chk=await cfgRef.get({source:"server"}); really=!chk.exists; }catch(e){ really=false; }
+          if(really) await cfgRef.set(buildSeedConfig());
+          else showGate("error","Couldn't reach the database to load your data. Nothing was changed. Check the connection and reload.");
+          return; }
         cfg={locations:[],templates:[],drivers:[],settings:{},driveCache:{}}; emit(); return;
       }
-      cfg=snap.data(); emit();
+      cfg=snap.data(); if(!snap.metadata.hasPendingWrites) serverCfg=clone(cfg); emit();
     }, err=>toast("Firebase error: "+err.message)));
     const schQ = role==="office" ? db.collection("pickupSchedules") : db.collection("pickupSchedules").where("driverId","==",driverId);
     unsubs.push(schQ.onSnapshot(qs=>{
@@ -401,9 +413,23 @@ const Store = (()=>{
     pendingCfg=cfg;
     clearTimeout(saveTimer);
     saveTimer=setTimeout(()=>{
+      guardConfig(pendingCfg);
       const c=JSON.parse(JSON.stringify(pendingCfg));
       db.collection("pickupScheduler").doc("config").set(c).catch(e=>toast("Save failed: "+e.message));
     },300);
+  }
+  /* A save can't drop a driver, location or required document unless Remove was clicked for it.
+     Anything missing that wasn't removed on purpose (for example from an older open copy) is put back. */
+  function allowRemove(kind,key){ removals[kind].add(key); }
+  function guardConfig(c){
+    if(!serverCfg||!c) return;
+    let back=[];
+    c.drivers=c.drivers||[]; c.locations=c.locations||[]; c.settings=c.settings||{};
+    (serverCfg.drivers||[]).forEach(d=>{ if(!c.drivers.some(x=>x.id===d.id)&&!removals.drivers.has(d.id)){ c.drivers.push(clone(d)); back.push(d.name); } });
+    (serverCfg.locations||[]).forEach(l=>{ if(!c.locations.some(x=>x.id===l.id)&&!removals.locations.has(l.id)){ c.locations.push(clone(l)); back.push(l.name); } });
+    const req=c.settings.requiredDocs=c.settings.requiredDocs||[];
+    ((serverCfg.settings||{}).requiredDocs||[]).forEach(r=>{ const k=norm(r.name); if(!req.some(x=>norm(x.name)===k)&&!removals.req.has(k)){ req.push(clone(r)); back.push(r.name); } });
+    if(back.length){ console.warn("Save guard kept:",back); setTimeout(()=>{ toast("Kept "+back.join(", ")+" (newer than this page). Nothing was removed.",7000); render(); },0); }
   }
   function saveSchedule(s){
     s.updatedAt=new Date().toISOString();
@@ -439,6 +465,30 @@ const Store = (()=>{
     await batch.commit();
   }
 
+  /* Daily backup: hubBackups/{day} holds a summary, hubBackups/{day}/data/main the copy. Backups are never deleted. */
+  async function backupToday(payload){
+    if(Auth.role!=="office") return;
+    const day=todayYmd(), ref=db.collection("hubBackups").doc(day);
+    try{
+      const have=await ref.get(); if(have.exists) return;
+      let p=payload(), txt=JSON.stringify(p);
+      if(txt.length>900000){ const start=ymd(weekStart(-4)); p.schedules=Object.fromEntries(Object.entries(p.schedules||{}).filter(([,v])=>v.date>=start)); p.note="Schedules older than 4 weeks left out (size)"; txt=JSON.stringify(p); }
+      if(txt.length>900000){ p.schedules={}; p.note="Schedules left out (size)"; txt=JSON.stringify(p); }
+      await ref.collection("data").doc("main").set({json:txt});
+      await ref.set({day, at:new Date().toISOString(), by:Auth.name||"", drivers:(p.config.drivers||[]).length, locations:(p.config.locations||[]).length, schedules:Object.keys(p.schedules||{}).length, profiles:Object.keys(p.profiles||{}).length, note:p.note||""});
+    }catch(e){ console.warn("Daily backup skipped:",e.message); }
+  }
+  async function listBackups(){
+    const cutoff=ymd(new Date(Date.now()-14*864e5));
+    const qs=await db.collection("hubBackups").where("day",">=",cutoff).get();
+    const out=[]; qs.forEach(d=>out.push(d.data())); return out.sort((a,b)=>b.day.localeCompare(a.day));
+  }
+  async function readBackup(day){
+    const d=await db.collection("hubBackups").doc(day).collection("data").doc("main").get();
+    if(!d.exists) throw new Error("That backup has no data.");
+    return JSON.parse(d.data().json);
+  }
+
   async function signIn(login,password){
     let email=String(login||"").trim().toLowerCase();
     if(email&&!email.includes("@")) email=`${email.replace(/[^a-z0-9._-]/g,"")}@${DRIVER_LOGIN_DOMAIN}`;
@@ -446,7 +496,7 @@ const Store = (()=>{
   }
   function signOut(){ return auth.signOut(); }
   async function idToken(){ return auth.currentUser ? auth.currentUser.getIdToken() : ""; }
-  return {init, saveConfig, saveSchedule, deleteSchedule, saveProfile, uploadDoc, readDocFile, updateDoc, deleteDoc, signIn, signOut, idToken, useFirebase};
+  return {init, saveConfig, saveSchedule, deleteSchedule, saveProfile, uploadDoc, readDocFile, updateDoc, deleteDoc, signIn, signOut, idToken, useFirebase, allowRemove, backupToday, listBackups, readBackup};
 })();
 
 /* Login screen, no-access screen and errors */
@@ -600,14 +650,23 @@ const REQ_FOR=[["all","All drivers"],["pickups","Pickup drivers"],["deliveries",
 function requiredList(){ return (S.config.settings.requiredDocs||[]).filter(r=>r&&r.name); }
 function requiredFor(d){ if(!d) return []; return requiredList().filter(r=>!r.for||r.for==="all"||(d.kinds||[]).includes(r.for)); }
 /* For each required document: ok, expired or missing (matched by name, newest copy) */
+/* Exemptions live in the driver's profile record: exempt.all and exempt.docs[normalized name] */
+function exemptionOf(driverId,name){
+  const ex=profileOf(driverId).exempt||{};
+  const live=e=>e&&e.on&&(!e.until||e.until>=todayYmd());
+  if(live(ex.all)) return ex.all;
+  const e=(ex.docs||{})[norm(name)]; return live(e)?e:null;
+}
 function complianceFor(driverId){
   const d=driverById(driverId), latest=latestDocs();
   const items=requiredFor(d).map(r=>{
     const doc=latest[driverId+"|"+norm(r.name)];
     let state="ok"; if(!doc) state="missing"; else { const n=daysLeft(doc); if(n!==null&&n<0) state="expired"; }
-    return {name:r.name, state, doc};
+    const ex=exemptionOf(driverId,r.name);
+    if(ex&&state!=="ok") state="exempt";
+    return {name:r.name, state, doc, ex};
   });
-  const bad=items.filter(x=>x.state!=="ok");
+  const bad=items.filter(x=>x.state==="missing"||x.state==="expired");
   return {items, bad, ok:!bad.length};
 }
 function reqSummary(c){ return c.bad.map(x=>x.name+(x.state==="expired"?" (expired)":"")).join(", "); }
@@ -615,10 +674,27 @@ function reqChecklist(driverId, clickable){
   const c=complianceFor(driverId); if(!c.items.length) return "";
   return `${c.ok?"":`<div class="reqwarn">Missing required documents: ${esc(reqSummary(c))}</div>`}
   <div class="muted" style="font-size:13px;margin-bottom:6px">Required documents${clickable?" (tap a missing one to upload it)":""}</div>
-  <div class="reqlist">${c.items.map(x=>{ const icon=x.state==="ok"?"✓":"✕", lbl=x.state==="expired"?" expired":x.state==="missing"?" missing":"";
-    return clickable&&x.state!=="ok"
+  <div class="reqlist">${c.items.map(x=>{ const icon=x.state==="ok"?"✓":x.state==="exempt"?"–":"✕", lbl=x.state==="expired"?" expired":x.state==="missing"?" missing":x.state==="exempt"?" exempt":"";
+    return clickable&&(x.state==="missing"||x.state==="expired")
       ?`<button class="req ${x.state}" data-act="pickReq" data-name="${esc(x.name)}">${icon} ${esc(x.name)}${lbl}</button>`
       :`<span class="req ${x.state}">${icon} ${esc(x.name)}${lbl}</span>`; }).join("")}</div>`;
+}
+function exemptEditor(d){
+  const req=requiredFor(d); if(!req.length) return "";
+  const ex=profileOf(d.id).exempt||{}, all=ex.all||{};
+  const who=e=>e&&e.on&&e.by?`<div class="muted" style="font-size:12px">By ${esc(e.by)}, ${esc(fmtWhen(e.at))}${e.until?(e.until<todayYmd()?` <b style="color:var(--late)">Ended ${esc(fmtDate(e.until))}</b>`:`, until ${esc(fmtDate(e.until))}`):""}</div>`:"";
+  const until=(f,e,extra)=>`<label class="f" style="margin:6px 0 0;max-width:220px"><span>Ends (optional)</span><input type="date" data-f="${f}" data-id="${d.id}" ${extra} value="${esc(e.until||"")}"></label>`;
+  return `<h3 style="margin-top:18px">Exemptions</h3>
+  <p class="muted" style="margin-top:0;font-size:14px">An exempt document doesn't count against ${esc(d.name)}. Their uploaded copies stay on file either way.</p>
+  <label class="row" style="gap:10px;margin-bottom:10px"><input type="checkbox" data-f="exAll" data-id="${d.id}" ${all.on?"checked":""} style="width:18px;height:18px"> <b>Exempt from all required documents</b></label>
+  ${all.on?`<label class="f" style="margin:0 0 6px"><span>Reason</span><input type="text" data-f="exAllReason" data-id="${d.id}" value="${esc(all.reason||"")}" placeholder="e.g. Office staff, drives only occasionally"></label>${until("exAllUntil",all,"")}${who(all)}`
+  :`<div class="tbl-wrap"><table class="docs reqtbl"><thead><tr><th>Required document</th><th>Exempt</th><th>Reason</th><th>Ends (optional)</th></tr></thead><tbody>
+    ${req.map(r=>{ const k=norm(r.name), e=(ex.docs||{})[k]||{};
+      return `<tr><td><b>${esc(r.name)}</b></td>
+        <td><input type="checkbox" data-f="exDoc" data-id="${d.id}" data-name="${esc(r.name)}" ${e.on?"checked":""}></td>
+        <td>${e.on?`<input type="text" data-f="exDocReason" data-id="${d.id}" data-name="${esc(r.name)}" value="${esc(e.reason||"")}" placeholder="e.g. Not a CDL driver">${who(e)}`:`<span class="muted">Not exempt</span>`}</td>
+        <td>${e.on?`<input type="date" data-f="exDocUntil" data-id="${d.id}" data-name="${esc(r.name)}" value="${esc(e.until||"")}" style="border:1px solid var(--line);background:#fff">`:""}</td></tr>`;}).join("")}
+  </tbody></table></div>`}`;
 }
 function statusPill(st){ return `<span class="pill ${st.cls}">${esc(st.label)}</span>`; }
 function uploadForm(driverId){
@@ -1069,6 +1145,12 @@ function viewSettings(){
     <label class="row" style="gap:10px;margin-top:8px"><input type="checkbox" data-f="alertDriver" ${st.alertDriver?"checked":""} style="width:18px;height:18px"> <span><b>Also text the driver</b><br><span class="muted" style="font-size:13px">A heads-up to renew and upload the new copy.</span></span></label>
   </div>
   <div class="card">
+    <h3>Daily backups</h3>
+    <p class="muted" style="margin-top:0">A copy of drivers, locations, templates, settings, profiles and exemptions is saved in Firebase once a day when the office opens the Driver Hub. Backups are never deleted. Uploaded document files aren't copied; they are never touched by a restore.</p>
+    <div id="backupList">${backupListHtml()}</div>
+    <button class="btn sm" data-act="loadBackups">${S.backups?"Refresh list":"Show last 14 days"}</button>
+  </div>
+  <div class="card">
     <h3>Required documents</h3>
     <p class="muted" style="margin-top:0">Drivers missing one of these, or whose copy has expired, are highlighted in red on the Drivers tab. A document counts when it's uploaded with the same name.</p>
     ${requiredList().map((r,ix)=>`<div class="list-item"><b style="flex:1">${esc(r.name)}</b>
@@ -1129,13 +1211,14 @@ function viewAccess(){
         <td style="min-width:150px"><input type="text" class="drv-name" data-f="drvName" data-id="${d.id}" value="${esc(d.name)}"></td>
         <td style="white-space:nowrap">${KINDS.map(([k,l])=>`<label class="kind"><input type="checkbox" data-f="drvKind" data-id="${d.id}" data-k="${k}" ${(d.kinds||[]).includes(k)?"checked":""}> ${l}</label>`).join("")}</td>
         <td><input type="tel" class="drv-phone" data-f="drvPhone" data-id="${d.id}" value="${esc(fmtPhone(phoneOf(d)))}" placeholder="Cell"></td>
-        <td>${n?`${n} on file ${w&&w.rank<3?statusPill(w):""}`:`<span class="muted">None yet</span>`}${c.ok?"":`<div style="white-space:normal;max-width:260px;margin-top:4px"><span class="pill bad">${c.bad.some(x=>x.state==="missing")?"Missing":"Expired"}</span> <span style="font-size:13px;color:var(--late)">${esc(reqSummary(c))}</span></div>`}</td>
+        <td>${n?`${n} on file ${w&&w.rank<3?statusPill(w):""}`:`<span class="muted">None yet</span>`}${c.items.some(x=>x.state==="exempt")?`<div class="muted" style="font-size:12px;margin-top:2px">Has exemptions</div>`:""}${c.ok?"":`<div style="white-space:normal;max-width:260px;margin-top:4px"><span class="pill bad">${c.bad.some(x=>x.state==="missing")?"Missing":"Expired"}</span> <span style="font-size:13px;color:var(--late)">${esc(reqSummary(c))}</span></div>`}</td>
         <td style="font-size:14px">${lg?`${esc(lg.login||"")}${lg.active===false?` <span class="pill none">Off</span>`:""}`:`<span class="muted">No login</span>`}</td>
         <td style="white-space:nowrap"><button class="btn sm primary" data-act="openFile" data-id="${d.id}">Open file</button>
           <button class="btn sm" data-act="cardFor" data-id="${d.id}">QR card</button></td>
       </tr>`;}).join("")}
     </tbody></table></div>`:`<div class="empty">No drivers yet.</div>`}
   </div>
+  ${orphanCard()}
   <div class="card" id="qrCard">
     <div class="row" style="margin-bottom:12px"><h2>Driver QR card</h2><div class="spacer"></div>
       ${link?`<button class="btn" data-act="copyLink">Copy link</button><button class="btn primary" data-act="printAccess">Print card</button>`:""}</div>
@@ -1186,6 +1269,7 @@ function viewDriverFile(){
     <h3>Documents</h3>
     ${reqChecklist(d.id,true)}
     ${docRows(docsFor(d.id),{office:true})}
+    ${exemptEditor(d)}
     <h3 style="margin-top:20px">Upload a document</h3>
     ${uploadForm(d.id)}
   </div>`;
@@ -1204,6 +1288,58 @@ function viewDocuments(){
     ${f!=="none"?missingTable():""}
     ${docRows(list,{office:true,showDriver:true})}
   </div>`;
+}
+function downloadBackup(label=""){
+  const blob=new Blob([JSON.stringify({config:S.config,schedules:S.schedules,profiles:S.profiles,documents:Object.values(S.docs)},null,2)],{type:"application/json"});
+  const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`driver-hub-backup-${todayYmd()}${label}.json`; document.body.appendChild(a); a.click(); a.remove();
+}
+const blank=v=>v===undefined||v===null||v===""||(Array.isArray(v)&&!v.length);
+/* Import only adds and updates. Nothing already in the Driver Hub is removed. */
+function mergeBackup(data){
+  const cur=S.config, bk=data.config, n={drivers:0,locations:0,templates:0,schedules:0};
+  cur.drivers=cur.drivers||[]; cur.locations=cur.locations||[]; cur.templates=cur.templates||[];
+  (bk.drivers||[]).forEach(b=>{
+    const have=cur.drivers.find(x=>x.id===b.id);
+    if(!have){ const {phone,...rest}=b; cur.drivers.push({active:true,kinds:["pickups"],...rest}); if(phone&&!profileOf(b.id).phone) Store.saveProfile(b.id,{phone}); n.drivers++; }
+    else if(b.phone&&!profileOf(b.id).phone) Store.saveProfile(b.id,{phone:b.phone});
+    Store.saveProfile(b.id,{name:(have||b).name});
+  });
+  /* Items already here are kept exactly as they are; only new ones are added */
+  (bk.locations||[]).forEach(b=>{ if(!cur.locations.some(x=>x.id===b.id)){ cur.locations.push(b); n.locations++; } });
+  (bk.templates||[]).forEach(b=>{ if(!cur.templates.some(x=>x.id===b.id)){ cur.templates.push(b); n.templates++; } });
+  cur.settings=cur.settings||{};
+  Object.entries(bk.settings||{}).forEach(([k,v])=>{ if(blank(cur.settings[k])) cur.settings[k]=v; });
+  cur.driveCache=Object.assign({},bk.driveCache||{},cur.driveCache||{});
+  Object.entries(data.profiles||{}).forEach(([id,pf])=>{ const have=profileOf(id), add={};
+    Object.entries(pf||{}).forEach(([k,v])=>{ if(k!=="exempt"&&blank(have[k])&&!blank(v)) add[k]=v; }); if(Object.keys(add).length) Store.saveProfile(id,add); });
+  Object.values(data.schedules||{}).forEach(sc=>{ if(S.schedules[sc.id]) return;
+    const c={...sc}; if(c.driverId===undefined) c.driverId=schedDriverId(c)||""; S.schedules[c.id]=c; Store.saveSchedule(c); n.schedules++; });
+  migrateProfiles();
+  Store.saveConfig(cur);
+  return n;
+}
+/* Documents whose driver is no longer on the list */
+function orphanGroups(){
+  const g={};
+  Object.values(S.docs).forEach(d=>{ if(d.driverId&&!driverById(d.driverId)) (g[d.driverId]=g[d.driverId]||[]).push(d); });
+  return Object.entries(g);
+}
+function orphanCard(){
+  const groups=orphanGroups(); if(!groups.length) return "";
+  return `<div class="card" style="border-color:#f1c3bd">
+    <h3>Documents without a driver</h3>
+    <p class="muted" style="margin-top:0">These documents are still on file, but their driver is no longer on the list. Restore the driver to reconnect them.</p>
+    ${groups.map(([id,docs])=>{ const nm=profileOf(id).name||"";
+      return `<div class="list-item"><div style="flex:1"><b>${nm?esc(nm):"Unknown driver"}</b><div class="muted" style="font-size:13px">${docs.length} document${docs.length>1?"s":""}: ${esc([...new Set(docs.map(d=>d.name))].join(", "))}</div></div>
+        <button class="btn sm primary" data-act="restoreDriver" data-id="${esc(id)}">Restore driver</button></div>`;}).join("")}
+  </div>`;
+}
+function backupListHtml(){
+  if(!S.backups) return "";
+  if(!S.backups.length) return `<div class="muted" style="margin-bottom:10px">No backups yet. The first one is made a few seconds after the office opens the Hub.</div>`;
+  return S.backups.map(bk=>`<div class="list-item"><div style="flex:1"><b>${esc(fmtDate(bk.day))}</b> <span class="muted" style="font-size:13px">${bk.drivers} drivers, ${bk.locations} locations, ${bk.schedules} schedules${bk.note?", "+esc(bk.note):""}</span></div>
+    <button class="btn sm" data-act="dlBackup" data-day="${esc(bk.day)}">Download</button>
+    <button class="btn sm primary" data-act="restoreBackup" data-day="${esc(bk.day)}">Restore missing items</button></div>`).join("");
 }
 function missingTable(){
   const rows=[];
@@ -1344,6 +1480,18 @@ document.addEventListener("click",async e=>{
     case "openFile": e.preventDefault(); S.fileFor=b.dataset.id; S.view="file"; render(); window.scrollTo(0,0); break;
     case "backDrivers": S.view="access"; render(); break;
     case "docFilter": S.docFilter=b.dataset.k; render(); break;
+    case "loadBackups": try{ S.backups=await Store.listBackups(); render(); }catch(err){ toast("Couldn't load backups: "+err.message); } break;
+    case "dlBackup": try{ const data=await Store.readBackup(b.dataset.day);
+        const blob=new Blob([JSON.stringify(data,null,2)],{type:"application/json"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`driver-hub-firebase-backup-${b.dataset.day}.json`; document.body.appendChild(a); a.click(); a.remove();
+      }catch(err){ toast("Couldn't download: "+err.message); } break;
+    case "restoreBackup": {
+      if(!confirm(`Restore missing items from the ${fmtDate(b.dataset.day)} backup?\n\nThis only adds back drivers, locations, templates, schedules and profile details that are missing now. Nothing here is removed or changed. A copy of the current data downloads first.`)) break;
+      try{ const data=await Store.readBackup(b.dataset.day); downloadBackup("-before-restore"); const n=mergeBackup(data); render();
+        const pl=(k,w)=>`${n[k]} ${w}${n[k]===1?"":"s"}`; toast(`Restored ${pl("drivers","driver")}, ${pl("locations","location")}, ${pl("schedules","schedule")}. Nothing was removed.`,7000);
+      }catch(err){ toast("Restore failed: "+err.message); } break; }
+    case "restoreDriver": { const id=b.dataset.id; if(driverById(id)) break;
+      const name=prompt("Driver's name for these documents", profileOf(id).name||""); if(!name||!name.trim()) return;
+      S.config.drivers.push({id,name:name.trim(),active:true,kinds:["deliveries"]}); Store.saveProfile(id,{name:name.trim()}); Store.saveConfig(S.config); render(); toast(`${name.trim()} restored with their documents.`); break; }
     case "pickReq": { const inp=$("#upName"); if(inp){ inp.value=b.dataset.name; inp.scrollIntoView({behavior:"smooth",block:"center"}); setTimeout(()=>$("#upExp")?.focus(),300); } break; }
     case "addReq": { const name=$("#reqName").value.trim(); if(!name) return toast("Enter the document name.");
       const st=S.config.settings; st.requiredDocs=st.requiredDocs||[];
@@ -1351,7 +1499,7 @@ document.addEventListener("click",async e=>{
       st.requiredDocs.push({name, for:$("#reqFor").value}); Store.saveConfig(S.config); render(); toast("Added."); break; }
     case "delReq": { const st=S.config.settings, r=(st.requiredDocs||[])[Number(b.dataset.ix)]; if(!r) break;
       if(!confirm(`Stop requiring "${r.name}"? Uploaded copies stay on file.`)) break;
-      st.requiredDocs.splice(Number(b.dataset.ix),1); Store.saveConfig(S.config); render(); break; }
+      Store.allowRemove("req",norm(r.name)); st.requiredDocs.splice(Number(b.dataset.ix),1); Store.saveConfig(S.config); render(); break; }
     case "uploadDoc": {
       const driverId=b.dataset.id, name=$("#upName").value.trim(), file=$("#upFile").files[0];
       if(!name) return toast("Enter what the document is, like DOT medical card.");
@@ -1457,11 +1605,11 @@ document.addEventListener("click",async e=>{
       $("#oneOffModal")?.remove(); S.view="week"; S.selSchedule=id; render(); recalc(currentTarget());
       if(date<ymd(weekStart(0))) toast("That date is in a past week, so it's filed under History."); break; }
     case "addDriver": { const name=prompt("Driver's name"); if(!name||!name.trim()) return;
-      const d={id:uid(),name:name.trim(),active:true,kinds:["deliveries"]}; (S.config.drivers=S.config.drivers||[]).push(d); S.accessFor=d.id; Store.saveConfig(S.config); render(); break; }
+      const d={id:uid(),name:name.trim(),active:true,kinds:["deliveries"]}; (S.config.drivers=S.config.drivers||[]).push(d); Store.saveProfile(d.id,{name:d.name}); S.accessFor=d.id; Store.saveConfig(S.config); render(); break; }
     case "delDriver": { const d=driverById(b.dataset.id); if(!d) return;
       const n=Object.values(S.schedules).filter(x=>schedDriverId(x)===d.id&&!isPast(x)).length;
       if(!confirm(`Remove ${d.name}?${n?` Their ${n} upcoming schedule${n>1?"s":""} will show as Unassigned.`:""}`)) return;
-      S.config.drivers=S.config.drivers.filter(x=>x.id!==d.id);
+      Store.allowRemove("drivers",d.id); S.config.drivers=S.config.drivers.filter(x=>x.id!==d.id);
       S.config.templates.forEach(t=>{ if(t.driverId===d.id) t.driverId=""; });
       Store.saveConfig(S.config); S.view="access"; render(); toast("Removed. Tip: marking a driver inactive keeps their file instead."); break; }
     case "cardFor": S.accessFor=b.dataset.id; render(); $("#qrCard")?.scrollIntoView({behavior:"smooth"}); break;
@@ -1473,11 +1621,10 @@ document.addEventListener("click",async e=>{
     case "delLoc": { const id=b.dataset.id, l=locById(id);
       const used=S.config.templates.filter(t=>t.stops.some(s=>s.loc===id)).map(t=>t.name);
       if(!confirm(`Delete ${l.name}?${used.length?"\nIt's used in: "+used.join(", "):""}`)) return;
-      S.config.locations=S.config.locations.filter(x=>x.id!==id); Store.saveConfig(S.config); render(); break; }
+      Store.allowRemove("locations",id); S.config.locations=S.config.locations.filter(x=>x.id!==id); Store.saveConfig(S.config); render(); break; }
     case "clearCache": if(!confirm("Get fresh drive times from Google and recalculate this week's and next week's schedules?")) return;
       Object.keys(S.config.driveCache).forEach(k=>{ if(!S.config.driveCache[k].manual) delete S.config.driveCache[k]; }); Calc.failed={}; Store.saveConfig(S.config); recalcAll(); break;
-    case "export": { const blob=new Blob([JSON.stringify({config:S.config,schedules:S.schedules,profiles:S.profiles},null,2)],{type:"application/json"});
-      const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`driver-hub-backup-${todayYmd()}.json`; a.click(); break; }
+    case "export": downloadBackup(); break;
   }
 });
 
@@ -1533,11 +1680,22 @@ document.addEventListener("change",e=>{
       st.alertPhones=list; Store.saveConfig(cfg); toast("Saved."); break; }
     case "alertDays": { const set=new Set(st.alertDays||[60,30,7]); const n=Number(el.dataset.n); el.checked?set.add(n):set.delete(n); st.alertDays=[...set].sort((a,b)=>b-a); Store.saveConfig(cfg); break; }
     case "alertDriver": st.alertDriver=el.checked; Store.saveConfig(cfg); break;
+    case "exAll": case "exAllReason": case "exDoc": case "exDocReason": case "exAllUntil": case "exDocUntil": {
+      const id=el.dataset.id, ex=JSON.parse(JSON.stringify(profileOf(id).exempt||{})); ex.docs=ex.docs||{};
+      const stamp={by:Auth.name||"", at:new Date().toISOString()};
+      if(f==="exAll") ex.all={...(ex.all||{}), on:el.checked, ...stamp};
+      if(f==="exAllReason") ex.all={...(ex.all||{}), reason:el.value.trim()};
+      if(f==="exDoc"){ const k=norm(el.dataset.name); ex.docs[k]={...(ex.docs[k]||{}), name:el.dataset.name, on:el.checked, ...stamp}; }
+      if(f==="exDocReason"){ const k=norm(el.dataset.name); ex.docs[k]={...(ex.docs[k]||{}), reason:el.value.trim()}; }
+      if(f==="exAllUntil") ex.all={...(ex.all||{}), until:el.value||""};
+      if(f==="exDocUntil"){ const k=norm(el.dataset.name); ex.docs[k]={...(ex.docs[k]||{}), until:el.value||""}; }
+      S.profiles[id]={...profileOf(id), exempt:ex};
+      Store.saveProfile(id,{exempt:ex}); toast("Saved."); render(); break; }
     case "reqFor": { const r=(st.requiredDocs||[])[Number(el.dataset.ix)]; if(!r) break; r.for=el.value; Store.saveConfig(cfg); render(); break; }
     case "autoText": st.autoText=el.checked; Store.saveConfig(cfg); toast(el.checked?"Automatic route texts on.":"Automatic route texts off."); break;
     case "changeTexts": st.changeTexts=el.checked; Store.saveConfig(cfg); render(); toast(el.checked?"Change texts on.":"Change texts off."); break;
     case "textLeadMin": st.textLeadMin=Number(el.value); Store.saveConfig(cfg); break;
-    case "drvName": { const d=driverById(el.dataset.id); if(d&&el.value.trim()){ d.name=el.value.trim(); Store.saveConfig(cfg); render(); } break; }
+    case "drvName": { const d=driverById(el.dataset.id); if(d&&el.value.trim()){ d.name=el.value.trim(); Store.saveProfile(d.id,{name:d.name}); Store.saveConfig(cfg); render(); } break; }
     case "accessFor": S.accessFor=el.value; render(); break;
     case "driverSwitch": S.driverId=el.value; try{ el.value?localStorage.setItem("dm_driver",el.value):localStorage.removeItem("dm_driver"); }catch(e){} render(); break;
     case "siteUrl": st.siteUrl=el.value.trim(); Store.saveConfig(cfg); render(); break;
@@ -1547,16 +1705,10 @@ document.addEventListener("change",e=>{
       const file=el.files[0]; if(!file) return;
       file.text().then(txt=>{
         const data=JSON.parse(txt); if(!data.config) throw new Error("Not a backup file");
-        if(!confirm("Replace everything with this backup?")) return;
-        S.config=data.config;
-        S.config.settings=Object.assign({},buildSeedConfig().settings,S.config.settings||{});
-        Object.entries(data.profiles||{}).forEach(([id,pf])=>Store.saveProfile(id,pf));
-        S.schedules=data.schedules||{};
-        Object.values(S.schedules).forEach(sc=>{ if(sc.driverId===undefined) sc.driverId=schedDriverId(sc)||""; });
-        migrateProfiles();
-        Store.saveConfig(S.config);
-        Object.values(S.schedules).forEach(sc=>Store.saveSchedule(sc));
-        render(); toast(`Backup restored: ${(S.config.drivers||[]).length} drivers, ${Object.keys(S.schedules).length} schedules.`,6000);
+        if(!confirm("Add what's in this backup to the Driver Hub?\n\nNothing already here is removed. Drivers, documents, exemptions, required documents and settings you have now all stay. A copy of the current data downloads to your computer first.")) { el.value=""; return; }
+        downloadBackup("-before-import");
+        const n=mergeBackup(data); el.value="";
+        render(); const pl=(k,w)=>`${n[k]} ${w}${n[k]===1?"":"s"}`; toast(`Import done. Added ${pl("drivers","driver")}, ${pl("locations","location")}, ${pl("schedules","schedule")}. Nothing was removed.`,7000);
       }).catch(err=>toast("Import failed: "+err.message));
       break; }
   }
@@ -1652,7 +1804,8 @@ Store.init(({config,schedules,first})=>{
   S.config.drivers=S.config.drivers||[]; S.config.templates=S.config.templates||[]; S.config.locations=S.config.locations||[];
   if(Auth.role==="office"){
     ensureMonTue(); migrateDrivers();
-    if(first){ migrateProfiles(); ensureWeekly(); setTimeout(recalcAll,0); }
+    if(first){ migrateProfiles(); ensureWeekly(); setTimeout(recalcAll,0);
+      setTimeout(()=>Store.backupToday(()=>({config:clone2(S.config),schedules:clone2(S.schedules),profiles:clone2(S.profiles)})),4000); }
   } else if(first){
     S.view="myroutes"; S.driverId=Auth.driverId;
     const t=upcomingSchedules().filter(x=>x.date===todayYmd()); if(t.length===1) S.driver=t[0].id;

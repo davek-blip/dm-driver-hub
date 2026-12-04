@@ -163,6 +163,14 @@
   .pill.ok{background:var(--ok-soft);color:var(--ok)}
   .pill.none{background:#efebe7;color:var(--muted)}
   tr.replaced td{opacity:.55}
+  table.roster tr.noncomp td{background:var(--late-soft)}
+  table.roster tr.noncomp td:first-child{box-shadow:inset 4px 0 0 var(--late)}
+  .reqlist{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+  .req{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:14px;background:#fff}
+  .req.missing,.req.expired{border-color:var(--late);color:var(--late);background:var(--late-soft);font-weight:600}
+  .req.ok{border-color:#b9dcc4;color:var(--ok);background:var(--ok-soft)}
+  button.req{cursor:pointer}
+  .reqwarn{background:var(--late-soft);color:var(--late);border:1px solid #f1c3bd;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-weight:600}
   table.docs td,table.roster td{padding:8px 6px}
   @media (max-width:640px){table.docs .upcol{display:none}}
   .kind{font-size:14px;margin-right:10px;white-space:nowrap}
@@ -322,7 +330,7 @@ function buildSeedConfig(){
     version:1,
     locations, templates,
     drivers:[{id:"bob",name:"Bob"}],
-    settings:{mapsKey:"", factor:1.30, roundTo:15, siteUrl:"", showArrived:true, autoText:false, textLeadMin:120, changeTexts:true, alertPhones:[], alertDays:[60,30,7], alertDriver:false},
+    settings:{mapsKey:"", factor:1.30, roundTo:15, siteUrl:"", showArrived:true, autoText:false, textLeadMin:120, changeTexts:true, alertPhones:[], alertDays:[60,30,7], alertDriver:false, requiredDocs:[]},
     driveCache:{}
   };
 }
@@ -587,9 +595,34 @@ function worstFor(driverId){
   if(!l.length) return null;
   return l.map(docStatus).sort((a,b)=>a.rank-b.rank)[0];
 }
+/* ---------- Required documents ---------- */
+const REQ_FOR=[["all","All drivers"],["pickups","Pickup drivers"],["deliveries","Delivery drivers"]];
+function requiredList(){ return (S.config.settings.requiredDocs||[]).filter(r=>r&&r.name); }
+function requiredFor(d){ if(!d) return []; return requiredList().filter(r=>!r.for||r.for==="all"||(d.kinds||[]).includes(r.for)); }
+/* For each required document: ok, expired or missing (matched by name, newest copy) */
+function complianceFor(driverId){
+  const d=driverById(driverId), latest=latestDocs();
+  const items=requiredFor(d).map(r=>{
+    const doc=latest[driverId+"|"+norm(r.name)];
+    let state="ok"; if(!doc) state="missing"; else { const n=daysLeft(doc); if(n!==null&&n<0) state="expired"; }
+    return {name:r.name, state, doc};
+  });
+  const bad=items.filter(x=>x.state!=="ok");
+  return {items, bad, ok:!bad.length};
+}
+function reqSummary(c){ return c.bad.map(x=>x.name+(x.state==="expired"?" (expired)":"")).join(", "); }
+function reqChecklist(driverId, clickable){
+  const c=complianceFor(driverId); if(!c.items.length) return "";
+  return `${c.ok?"":`<div class="reqwarn">Missing required documents: ${esc(reqSummary(c))}</div>`}
+  <div class="muted" style="font-size:13px;margin-bottom:6px">Required documents${clickable?" (tap a missing one to upload it)":""}</div>
+  <div class="reqlist">${c.items.map(x=>{ const icon=x.state==="ok"?"✓":"✕", lbl=x.state==="expired"?" expired":x.state==="missing"?" missing":"";
+    return clickable&&x.state!=="ok"
+      ?`<button class="req ${x.state}" data-act="pickReq" data-name="${esc(x.name)}">${icon} ${esc(x.name)}${lbl}</button>`
+      :`<span class="req ${x.state}">${icon} ${esc(x.name)}${lbl}</span>`; }).join("")}</div>`;
+}
 function statusPill(st){ return `<span class="pill ${st.cls}">${esc(st.label)}</span>`; }
 function uploadForm(driverId){
-  const names=[...new Set([...DOC_SUGGEST,...Object.values(S.docs).map(d=>d.name)])];
+  const names=[...new Set([...requiredList().map(r=>r.name),...DOC_SUGGEST,...Object.values(S.docs).map(d=>d.name)])];
   return `<div class="upload">
     <div class="row" style="gap:12px;align-items:flex-end">
       <label class="f" style="margin:0;flex:2;min-width:200px"><span>Document</span><input type="text" id="upName" list="docNames" placeholder="e.g. DOT medical card"></label>
@@ -1036,6 +1069,19 @@ function viewSettings(){
     <label class="row" style="gap:10px;margin-top:8px"><input type="checkbox" data-f="alertDriver" ${st.alertDriver?"checked":""} style="width:18px;height:18px"> <span><b>Also text the driver</b><br><span class="muted" style="font-size:13px">A heads-up to renew and upload the new copy.</span></span></label>
   </div>
   <div class="card">
+    <h3>Required documents</h3>
+    <p class="muted" style="margin-top:0">Drivers missing one of these, or whose copy has expired, are highlighted in red on the Drivers tab. A document counts when it's uploaded with the same name.</p>
+    ${requiredList().map((r,ix)=>`<div class="list-item"><b style="flex:1">${esc(r.name)}</b>
+      <select data-f="reqFor" data-ix="${ix}" style="padding:6px 8px;border:1px solid var(--line);border-radius:8px">${REQ_FOR.map(([k,l])=>`<option value="${k}" ${(r.for||"all")===k?"selected":""}>${l}</option>`).join("")}</select>
+      <button class="icon" data-act="delReq" data-ix="${ix}" title="Remove">✕</button></div>`).join("")||`<div class="muted" style="margin-bottom:8px">None yet.</div>`}
+    <div class="row" style="gap:12px;align-items:flex-end;margin-top:12px">
+      <label class="f" style="margin:0;flex:1;min-width:200px"><span>Document</span><input type="text" id="reqName" list="reqNames" placeholder="e.g. DOT medical card"></label>
+      <label class="f" style="margin:0"><span>Required for</span><select id="reqFor">${REQ_FOR.map(([k,l])=>`<option value="${k}">${l}</option>`).join("")}</select></label>
+      <button class="btn primary" data-act="addReq">Add</button>
+    </div>
+    <datalist id="reqNames">${[...new Set([...DOC_SUGGEST,...Object.values(S.docs).map(d=>d.name)])].map(n=>`<option value="${esc(n)}">`).join("")}</datalist>
+  </div>
+  <div class="card">
     <h3>Office logins</h3>
     <p class="muted" style="margin-top:0">Office logins see and edit everything, including every driver's documents. ${OWNER_EMAILS.map(esc).join(", ")} always has access.</p>
     ${Object.values(S.users).filter(u=>u.role==="office").map(u=>`<div class="list-item"><b style="flex:1">${esc(u.name||"")}</b><span class="muted">${esc(u.login||"")}</span>${u.active===false?`<span class="pill bad">Off</span>`:""}
@@ -1069,19 +1115,21 @@ function viewAccess(){
   const link=driverLink(), who=driverById(S.accessFor)?.name;
   const shareNote="";
   const inactive=all.filter(d=>d.active===false).length;
+  const nonComp=all.filter(d=>d.active!==false&&!complianceFor(d.id).ok).length;
   return `<div class="card">
     <div class="row" style="margin-bottom:8px"><h2>Drivers</h2><span class="muted">${all.length-inactive} active</span><div class="spacer"></div>
       ${inactive?`<label class="row" style="gap:6px;font-size:14px"><input type="checkbox" data-f="showInactive" ${S.showInactive?"checked":""}> Show ${inactive} inactive</label>`:""}
       <button class="btn primary" data-act="addDriver">＋ Add driver</button></div>
     <p class="muted" style="margin-top:0">Every driver, pickups and deliveries. Open a driver's file for contact details, their login and documents.</p>
+    ${nonComp?`<div class="reqwarn">${nonComp} driver${nonComp===1?" is":"s are"} missing required documents (highlighted in red).</div>`:""}
     ${drivers.length?`<div class="tbl-wrap"><table class="roster"><thead><tr><th>Name</th><th>Drives</th><th>Cell</th><th>Documents</th><th>Login</th><th></th></tr></thead><tbody>
     ${drivers.map(d=>{
-      const w=worstFor(d.id), lg=loginFor(d.id), n=Object.values(latestDocs()).filter(x=>x.driverId===d.id).length;
-      return `<tr class="${d.active===false?"replaced":""}">
+      const w=worstFor(d.id), lg=loginFor(d.id), n=Object.values(latestDocs()).filter(x=>x.driverId===d.id).length, c=complianceFor(d.id);
+      return `<tr class="${d.active===false?"replaced":""} ${d.active!==false&&!c.ok?"noncomp":""}">
         <td style="min-width:150px"><input type="text" class="drv-name" data-f="drvName" data-id="${d.id}" value="${esc(d.name)}"></td>
         <td style="white-space:nowrap">${KINDS.map(([k,l])=>`<label class="kind"><input type="checkbox" data-f="drvKind" data-id="${d.id}" data-k="${k}" ${(d.kinds||[]).includes(k)?"checked":""}> ${l}</label>`).join("")}</td>
         <td><input type="tel" class="drv-phone" data-f="drvPhone" data-id="${d.id}" value="${esc(fmtPhone(phoneOf(d)))}" placeholder="Cell"></td>
-        <td>${n?`${n} on file ${w&&w.rank<3?statusPill(w):""}`:`<span class="muted">None yet</span>`}</td>
+        <td>${n?`${n} on file ${w&&w.rank<3?statusPill(w):""}`:`<span class="muted">None yet</span>`}${c.ok?"":`<div style="white-space:normal;max-width:260px;margin-top:4px"><span class="pill bad">${c.bad.some(x=>x.state==="missing")?"Missing":"Expired"}</span> <span style="font-size:13px;color:var(--late)">${esc(reqSummary(c))}</span></div>`}</td>
         <td style="font-size:14px">${lg?`${esc(lg.login||"")}${lg.active===false?` <span class="pill none">Off</span>`:""}`:`<span class="muted">No login</span>`}</td>
         <td style="white-space:nowrap"><button class="btn sm primary" data-act="openFile" data-id="${d.id}">Open file</button>
           <button class="btn sm" data-act="cardFor" data-id="${d.id}">QR card</button></td>
@@ -1136,6 +1184,7 @@ function viewDriverFile(){
   </div>
   <div class="card">
     <h3>Documents</h3>
+    ${reqChecklist(d.id,true)}
     ${docRows(docsFor(d.id),{office:true})}
     <h3 style="margin-top:20px">Upload a document</h3>
     ${uploadForm(d.id)}
@@ -1152,14 +1201,24 @@ function viewDocuments(){
     <div class="row" style="margin-bottom:8px"><h2>Documents</h2><div class="spacer"></div></div>
     <p class="muted" style="margin-top:0">The newest copy of each driver's documents, most urgent first. Red is expired, yellow is due within 30 days, light yellow within 60.</p>
     <div class="chips">${chip("attention","Needs attention")}${chip("all","All")}${chip("none","No expiration date")}</div>
+    ${f!=="none"?missingTable():""}
     ${docRows(list,{office:true,showDriver:true})}
   </div>`;
+}
+function missingTable(){
+  const rows=[];
+  (S.config.drivers||[]).filter(d=>d.active!==false).forEach(d=>complianceFor(d.id).items.filter(x=>x.state==="missing").forEach(x=>rows.push([d,x])));
+  if(!rows.length) return "";
+  return `<h3 style="margin:14px 0 8px">Missing required documents</h3><div class="tbl-wrap" style="margin-bottom:18px"><table class="docs"><thead><tr><th>Driver</th><th>Document</th><th>Status</th><th></th></tr></thead><tbody>
+  ${rows.map(([d,x])=>`<tr><td><a href="#" data-act="openFile" data-id="${esc(d.id)}">${esc(d.name)}</a></td><td><b>${esc(x.name)}</b></td><td><span class="pill bad">Not on file</span></td>
+    <td><button class="btn sm" data-act="openFile" data-id="${esc(d.id)}">Open file</button></td></tr>`).join("")}
+  </tbody></table></div>`;
 }
 function viewMyDocs(){
   const me=driverById(Auth.driverId);
   return `<div class="dhome" style="max-width:760px">
     <h2>${me?esc(me.name)+"'s documents":"My documents"}</h2>
-    <div class="card" style="margin-top:12px">${docRows(docsFor(Auth.driverId))}</div>
+    <div class="card" style="margin-top:12px">${reqChecklist(Auth.driverId,true)}${docRows(docsFor(Auth.driverId))}</div>
     <div class="card"><h3>Upload a document</h3>${uploadForm(Auth.driverId)}</div>
   </div>`;
 }
@@ -1285,6 +1344,14 @@ document.addEventListener("click",async e=>{
     case "openFile": e.preventDefault(); S.fileFor=b.dataset.id; S.view="file"; render(); window.scrollTo(0,0); break;
     case "backDrivers": S.view="access"; render(); break;
     case "docFilter": S.docFilter=b.dataset.k; render(); break;
+    case "pickReq": { const inp=$("#upName"); if(inp){ inp.value=b.dataset.name; inp.scrollIntoView({behavior:"smooth",block:"center"}); setTimeout(()=>$("#upExp")?.focus(),300); } break; }
+    case "addReq": { const name=$("#reqName").value.trim(); if(!name) return toast("Enter the document name.");
+      const st=S.config.settings; st.requiredDocs=st.requiredDocs||[];
+      if(st.requiredDocs.some(r=>norm(r.name)===norm(name))) return toast("That one is already required.");
+      st.requiredDocs.push({name, for:$("#reqFor").value}); Store.saveConfig(S.config); render(); toast("Added."); break; }
+    case "delReq": { const st=S.config.settings, r=(st.requiredDocs||[])[Number(b.dataset.ix)]; if(!r) break;
+      if(!confirm(`Stop requiring "${r.name}"? Uploaded copies stay on file.`)) break;
+      st.requiredDocs.splice(Number(b.dataset.ix),1); Store.saveConfig(S.config); render(); break; }
     case "uploadDoc": {
       const driverId=b.dataset.id, name=$("#upName").value.trim(), file=$("#upFile").files[0];
       if(!name) return toast("Enter what the document is, like DOT medical card.");
@@ -1466,6 +1533,7 @@ document.addEventListener("change",e=>{
       st.alertPhones=list; Store.saveConfig(cfg); toast("Saved."); break; }
     case "alertDays": { const set=new Set(st.alertDays||[60,30,7]); const n=Number(el.dataset.n); el.checked?set.add(n):set.delete(n); st.alertDays=[...set].sort((a,b)=>b-a); Store.saveConfig(cfg); break; }
     case "alertDriver": st.alertDriver=el.checked; Store.saveConfig(cfg); break;
+    case "reqFor": { const r=(st.requiredDocs||[])[Number(el.dataset.ix)]; if(!r) break; r.for=el.value; Store.saveConfig(cfg); render(); break; }
     case "autoText": st.autoText=el.checked; Store.saveConfig(cfg); toast(el.checked?"Automatic route texts on.":"Automatic route texts off."); break;
     case "changeTexts": st.changeTexts=el.checked; Store.saveConfig(cfg); render(); toast(el.checked?"Change texts on.":"Change texts off."); break;
     case "textLeadMin": st.textLeadMin=Number(el.value); Store.saveConfig(cfg); break;

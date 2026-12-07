@@ -86,6 +86,19 @@
   .drv-phone{width:170px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
   .change-note{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;background:#fff8e6;border:1px solid #f1dfae;color:#5c4400;padding:8px 12px;border-radius:8px;font-size:14px;margin-bottom:12px}
   .text-sent{font-size:13px;color:var(--ok);background:var(--ok-soft);padding:2px 8px;border-radius:999px}
+  .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+  .cal-h{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;padding:4px 6px}
+  .cal-day{min-height:96px;border:1px solid var(--line);border-radius:8px;padding:4px;background:#fff;display:flex;flex-direction:column;gap:3px}
+  .cal-day.out{background:#f6f5f2}.cal-day.out .cal-num{opacity:.45}
+  .cal-day.today{border-color:var(--brand);box-shadow:inset 0 0 0 1px var(--brand)}
+  .cal-num{font-size:12px;font-weight:600;padding:0 2px}
+  .cal-ev{display:block;width:100%;text-align:left;font-size:12px;line-height:1.2;border:1px solid var(--brand);background:var(--brand-soft);color:var(--brand-dark);border-radius:6px;padding:3px 5px;cursor:pointer;font-weight:600;overflow:hidden}
+  .cal-ev span{display:block;font-weight:400;opacity:.85}
+  .cal-ev.on{background:var(--brand);color:#fff}
+  .cal-ev.oneoff{border-color:#b7791f;background:#fdf3e1;color:#7a4a0a}
+  .cal-ev.past{opacity:.6}
+  .cal-ev.planned{border-style:dashed;background:#fff;color:var(--muted);cursor:default}
+  @media (max-width:700px){ .cal{gap:2px} .cal-day{min-height:64px;padding:2px} .cal-ev{font-size:10px;padding:2px 3px} .cal-ev span{display:none} .cal-h{font-size:10px;padding:2px} }
   .wk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-right:16px}
   .wk-label{font-size:12px;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);font-weight:600}
   td input,td select{width:100%;border:1px solid transparent;background:transparent;padding:5px 6px;border-radius:6px}
@@ -103,11 +116,24 @@
   .summary b{font-size:16px}
   label.f{display:block;margin-bottom:12px}
   label.f span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
-  label.f input[type=text],label.f input[type=number],label.f input[type=password],label.f input[type=date],label.f select{width:100%;max-width:420px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  label.f input[type=text],label.f input[type=number],label.f input[type=password],label.f input[type=date],label.f input[type=email],label.f input[type=tel],label.f select{width:100%;max-width:420px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
   .note{background:#fff8e6;border:1px solid #f1dfae;color:#5c4400;padding:10px 12px;border-radius:8px;font-size:14px;margin-bottom:12px}
   .empty{padding:24px;text-align:center;color:var(--muted)}
   .list-item{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid #f0ece8}
   .list-item:last-child{border-bottom:0}
+  #undoBar{position:fixed;bottom:20px;left:50%;transform:translateX(-50%) translateY(120px);background:#2b2826;color:#fff;padding:8px 8px 8px 16px;border-radius:10px;font-size:14px;display:flex;gap:14px;align-items:center;z-index:55;transition:transform .2s;max-width:92vw}
+  #undoBar.on{transform:translateX(-50%) translateY(0)}
+  #undoBar button{background:#fff;color:var(--brand);border:0;border-radius:8px;padding:6px 14px;font-weight:700;cursor:pointer}
+  #menuBtn{display:none;gap:6px;align-items:center;margin-left:auto;background:rgba(255,255,255,.16);color:#fff;border:0;border-radius:999px;padding:6px 14px;font-weight:600;cursor:pointer}
+  @media (max-width:700px){
+    header{gap:10px}
+    #menuBtn{display:inline-flex}
+    header nav,header .mode{display:none}
+    header.open nav{display:flex;flex-direction:column;width:100%;gap:2px}
+    header.open nav button{text-align:left;padding:10px 12px}
+    header.open .mode{display:block;margin-left:12px}
+  }
+  .settabs{margin-bottom:12px}
   #toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#2b2826;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:50;max-width:90vw}
   #toast.show{opacity:1}
 
@@ -223,6 +249,7 @@
 
 <header>
   <h1>Dutch Meadows <small>Driver Hub</small></h1>
+  <button id="menuBtn" data-act="menu" type="button">☰ <span id="menuLabel">Menu</span></button>
   <nav id="nav"></nav>
   <div class="mode" id="modeLabel"></div>
   <button class="install-btn" id="installBtn" data-act="install" hidden>Install app</button>
@@ -319,6 +346,15 @@ const SEED_TEMPLATES = [
 ];
 const DAY_NAMES = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
 
+/* A 10-second Undo bar after removing a stop */
+let undoTimer=null;
+function showUndo(msg,data){
+  S.undo=data; clearTimeout(undoTimer);
+  let bar=$("#undoBar"); if(!bar){ bar=document.createElement("div"); bar.id="undoBar"; document.body.appendChild(bar); }
+  bar.innerHTML=`<span>${esc(msg)}</span><button data-act="undoRemove">Undo</button>`; bar.classList.add("on");
+  undoTimer=setTimeout(hideUndo,10000);
+}
+function hideUndo(){ S.undo=null; clearTimeout(undoTimer); $("#undoBar")?.classList.remove("on"); }
 function clone2(x){ return JSON.parse(JSON.stringify(x||{})); }
 function uid(){ return Math.random().toString(36).slice(2,10); }
 
@@ -642,8 +678,11 @@ function docStatus(d){
 }
 function fmtDate(ymdStr){ if(!ymdStr) return ""; const d=parseYmd(ymdStr); return `${d.getMonth()+1}/${d.getDate()}/${d.getFullYear()}`; }
 function docsFor(driverId){ return Object.values(S.docs).filter(d=>d.driverId===driverId).sort((a,b)=>(isReplaced(a)-isReplaced(b))||docStatus(a).rank-docStatus(b).rank||String(a.name).localeCompare(b.name)); }
+/* An exempt document (or any document of a driver exempt from all) doesn't raise warnings */
+function docQuiet(d){ return !!exemptionOf(d.driverId,d.name); }
+function exemptAll(driverId){ const a=(profileOf(driverId).exempt||{}).all; return !!(a&&a.on&&(!a.until||a.until>=todayYmd())); }
 function worstFor(driverId){
-  const l=Object.values(latestDocs()).filter(d=>d.driverId===driverId);
+  const l=Object.values(latestDocs()).filter(d=>d.driverId===driverId&&!docQuiet(d));
   if(!l.length) return null;
   return l.map(docStatus).sort((a,b)=>a.rank-b.rank)[0];
 }
@@ -716,8 +755,8 @@ function uploadForm(driverId){
     <p class="muted" style="font-size:13px;margin:8px 0 0">A phone photo or a PDF. Photos are shrunk automatically; PDFs up to about 7 MB.</p>
   </div>`;
 }
-function docRows(list, {office=false, showDriver=false}={}){
-  if(!list.length) return `<div class="empty">No documents yet.</div>`;
+function docRows(list, {office=false, showDriver=false, empty="No documents yet."}={}){
+  if(!list.length) return `<div class="empty">${esc(empty)}</div>`;
   return `<div class="tbl-wrap"><table class="docs"><thead><tr>${showDriver?"<th>Driver</th>":""}<th>Document</th><th>Expires</th><th>Status</th><th class="upcol">Uploaded</th><th></th></tr></thead><tbody>
   ${list.map(d=>{ const rep=isReplaced(d), st=docStatus(d);
     return `<tr class="${rep?"replaced":""}">
@@ -979,13 +1018,14 @@ function isPast(s){ return s.date<ymd(weekStart(0)); }
 /* ================= Rendering ================= */
 function navFor(){
   if(Auth.role==="driver") return [["myroutes","My routes"],["mydocs","My documents"]];
-  return [["week","This Week"],["history","History"],["templates","Templates"],["locations","Locations"],["access","Drivers"],["documents","Documents"],["settings","Settings"]];
+  return [["week","Schedule"],["history","History"],["templates","Templates"],["locations","Locations"],["access","Drivers"],["documents","Documents"],["settings","Settings"]];
 }
 function render(){
   if(!Auth.role||!S.config) return;
   const nav=navFor();
   if(!nav.some(([v])=>v===S.view)&&S.view!=="file") S.view=nav[0][0];
   $("#nav").innerHTML=nav.map(([v,l])=>`<button data-view="${v}" class="${(S.view===v||(S.view==="file"&&v==="access"))?"on":""}">${l}</button>`).join("");
+  const cur=nav.find(([v])=>v===S.view||(S.view==="file"&&v==="access")); $("#menuLabel").textContent=cur?cur[1]:"Menu";
   $("#modeLabel").innerHTML=`${esc(Auth.name)} · <a href="#" data-act="signOut" style="color:inherit">Sign out</a>`;
   const app=$("#app");
   S.driverMode = Auth.role==="driver";
@@ -1039,7 +1079,7 @@ function stopsTable(stops, mode){
   const lastTime=[...stops].reverse().find(x=>x.time)?.time;
   let status="";
   if(Calc.busy) status=`<div class="note">Updating schedule times…</div>`;
-  else if(pending&&!mapsKey()) status=`<div class="note">Schedule times need your Google Maps API key. Add it in <a href="#" data-act="goto" data-view="settings">Settings</a>; times shown are from the last calculation.</div>`;
+  else if(pending&&!mapsKey()) status="";
   else if(pending) status=`<div class="note">Couldn't calculate ${pending} leg${pending>1?"s":""}${Calc.lastError?`: ${esc(Calc.lastError)}`:""}. Check the addresses in Locations. <button class="btn sm" data-act="retry">Try again</button></div>`;
   return `${status}<div class="tbl-wrap"><table>
     <thead><tr><th></th><th>Stop</th><th>${"Schedule"}</th><th>Notes</th>${isTpl?"<th>Frequency</th>":""}${arr?"<th>Completed</th>":""}<th></th></tr></thead>
@@ -1052,18 +1092,62 @@ function stopsTable(stops, mode){
     </div>`;
 }
 
+/* Schedule tab: This week, Next week, Month */
+const SCHED_TABS=[["this","This week"],["next","Next week"],["month","Month"]];
 function viewWeek(){
-  const up=upcomingSchedules();
-  if(!up.length) return `<div class="card empty">No upcoming schedules. Add a template to get started.</div>`;
-  if(!S.selSchedule||!S.schedules[S.selSchedule]||isPast(S.schedules[S.selSchedule])){
-    const today=todayYmd(); S.selSchedule=(up.find(x=>x.date>=today)||up[0]).id;
+  const tab=S.schedTab||"this";
+  const tabs=`<div class="chips settabs">${SCHED_TABS.map(([k,l])=>`<button class="chip ${tab===k?"on":""}" data-act="schedTab" data-k="${k}">${l}</button>`).join("")}</div>`;
+  if(tab==="month") return tabs+viewMonth();
+  const next=ymd(weekStart(1)), after=ymd(weekStart(2)), today=todayYmd();
+  const up=upcomingSchedules().filter(x=>tab==="this"?x.date<next:x.date>=next);
+  const addBtn=`<button class="chip add" data-act="newOneOff">＋ One-off pickup</button>`;
+  if(!up.length) return `${tabs}<div class="chips">${addBtn}</div><div class="card empty">No schedules ${tab==="this"?"this":"next"} week.</div>`;
+  if(!S.selSchedule||!up.some(x=>x.id===S.selSchedule)){
+    S.selSchedule=(up.find(x=>x.date>=today)||up[0]).id;
   }
-  const s=S.schedules[S.selSchedule], next=ymd(weekStart(1)), today=todayYmd();
-  const after=ymd(weekStart(2));
-  const chip=x=>`<button class="chip ${x.id===s.id?"on":""}" data-act="pick" data-id="${x.id}">${isOneOff(x)?`<span class="tag oneoff">One-off</span> `:""}${esc(x.title)}${x.date===today?` <span class="tag ok">Today</span>`:""}<span class="chip-drv">${esc(driverNameOf(x)||"Unassigned")}</span></button>`;
+  const s=S.schedules[S.selSchedule];
+  const chip=x=>`<button class="chip ${x.id===s.id?"on":""}" data-act="pick" data-id="${x.id}">${isOneOff(x)?`<span class="tag oneoff">One-off</span> `:""}${esc(x.title)}${x.date===today?` <span class="tag ok">Today</span>`:""}<span class="chip-drv">${esc(x.name||"")}${x.name?" · ":""}${esc(driverNameOf(x)||"Unassigned")}</span></button>`;
   const group=(label,list)=>list.length?`<div class="wk"><span class="wk-label">${label}</span>${list.map(chip).join("")}</div>`:"";
-  return `<div class="chips">${group("This week",up.filter(x=>x.date<next))}${group("Next week",up.filter(x=>x.date>=next&&x.date<after))}${group("Later",up.filter(x=>x.date>=after))}
-    <button class="chip add" data-act="newOneOff">＋ One-off pickup</button></div>${scheduleCard(s)}`;
+  const chips=tab==="this"?up.map(chip).join(""):`${up.filter(x=>x.date<after).map(chip).join("")}${group("Later",up.filter(x=>x.date>=after))}`;
+  return `${tabs}<div class="chips">${chips}${addBtn}</div>${scheduleCard(s)}`;
+}
+/* Month calendar: schedules already made, plus template runs still to come (made automatically two weeks ahead) */
+function plannedRuns(from,to){
+  const out=[], made=new Set(Object.values(S.schedules).map(x=>x.templateId+"|"+x.date));
+  const firstAuto=ymd(weekStart(2));
+  S.config.templates.forEach(t=>{ if(t.paused) return;
+    for(let d=parseYmd(from); ymd(d)<=to; d.setDate(d.getDate()+1)){
+      const y=ymd(d); if(d.getDay()!==Number(t.weekday)||y<firstAuto) continue;
+      if(t.startDate&&y<t.startDate) continue; if(made.has(t.id+"|"+y)) continue;
+      out.push({date:y,name:t.name,driverId:t.driverId,tpl:t.id});
+    }});
+  return out;
+}
+function viewMonth(){
+  const today=todayYmd(), m=S.calMonth||today.slice(0,7);
+  const [Y,M]=m.split("-").map(Number), first=new Date(Y,M-1,1), last=new Date(Y,M,0);
+  const gridStart=new Date(first); gridStart.setDate(1-dayOffset(first.getDay()));
+  const from=ymd(gridStart), endD=new Date(last); endD.setDate(last.getDate()+(6-dayOffset(last.getDay()))); const to=ymd(endD);
+  const sched=Object.values(S.schedules).filter(x=>x.date>=from&&x.date<=to);
+  const plan=plannedRuns(from,to);
+  const by={}; sched.forEach(x=>(by[x.date]=by[x.date]||[]).push({s:x})); plan.forEach(x=>(by[x.date]=by[x.date]||[]).push({p:x}));
+  const cells=[];
+  for(let d=new Date(gridStart); ymd(d)<=to; d.setDate(d.getDate()+1)){
+    const y=ymd(d), items=(by[y]||[]).sort((a,b)=>String((a.s||a.p).name).localeCompare(String((b.s||b.p).name)));
+    cells.push(`<div class="cal-day ${d.getMonth()!==M-1?"out":""} ${y===today?"today":""}"><div class="cal-num">${d.getDate()}</div>
+      ${items.map(it=>it.s?`<button class="cal-ev ${it.s.id===S.calSel?"on":""} ${isOneOff(it.s)?"oneoff":""} ${it.s.date<today?"past":""}" data-act="calPick" data-id="${esc(it.s.id)}">${esc(it.s.name||"Route")}<span>${esc(driverNameOf(it.s)||"Unassigned")}</span></button>`
+        :`<div class="cal-ev planned" title="Made automatically two weeks ahead">${esc(it.p.name)}<span>${esc(driverById(it.p.driverId)?.name||"Unassigned")} · planned</span></div>`).join("")}</div>`);
+  }
+  const shift=k=>{ const d=new Date(Y,M-1+k,1); return ymd(d).slice(0,7); };
+  const sel=S.calSel&&S.schedules[S.calSel];
+  return `<div class="card">
+    <div class="row" style="margin-bottom:10px"><button class="btn sm" data-act="calMonth" data-m="${shift(-1)}">‹</button>
+      <h2 style="min-width:190px;text-align:center">${first.toLocaleDateString("en-US",{month:"long",year:"numeric"})}</h2>
+      <button class="btn sm" data-act="calMonth" data-m="${shift(1)}">›</button>
+      ${m!==today.slice(0,7)?`<button class="btn sm" data-act="calMonth" data-m="${today.slice(0,7)}">Today</button>`:""}
+      <div class="spacer"></div><span class="muted" style="font-size:13px">Dashed = planned from a template, made automatically two weeks ahead</span></div>
+    <div class="cal">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"].map(x=>`<div class="cal-h">${x}</div>`).join("")}${cells.join("")}</div>
+  </div>${sel?scheduleCard(sel):""}`;
 }
 function scheduleCard(s){
   return `<div class="card">
@@ -1086,7 +1170,7 @@ function scheduleCard(s){
     ${stopsTable(s.stops,"schedule")}
     <div class="row" style="margin-top:16px;border-top:1px solid var(--line);padding-top:12px">
       ${isOneOff(s)?"":`<button class="btn sm" data-act="resetTpl">Reset from template</button>
-      <button class="btn sm" data-act="saveTpl">Save as template</button>`}
+      <button class="btn sm" data-act="saveTpl">Update template with these changes</button>`}
       <div class="spacer"></div>
       ${(isPast(s)||isOneOff(s))?`<button class="btn sm danger" data-act="delSchedule">Delete schedule</button>`:""}
     </div>
@@ -1148,10 +1232,22 @@ function viewLocations(){
     </tbody></table></div></div>`;
 }
 
+const SET_TABS=[["routes","Routes"],["texts","Texts"],["documents","Documents"],["backups","Backups"],["logins","Logins"],["app","App"]];
+const SET_CARD_TAB=["routes","texts","documents","backups","backups","documents","logins"]; /* order of the cards below */
 function viewSettings(){
+  const tab=S.setTab||"routes";
+  const cards=settingsHtml().split(/(?=<div class="card">)/).filter(x=>x.trim());
+  const shown=cards.filter((c,ix)=>SET_CARD_TAB[ix]===tab).join("");
+  const app=`<div class="card"><h3>Install the app</h3>
+    <p class="muted" style="margin-top:0">${Install.standalone()?"You're using the installed app.":"Save the Driver Hub to this computer or phone so it opens like an app."}</p>
+    ${Install.standalone()?"":`<button class="btn primary" data-act="install">Install app</button>`}</div>`;
+  return `<div class="chips settabs">${SET_TABS.map(([k,l])=>`<button class="chip ${tab===k?"on":""}" data-act="setTab" data-k="${k}">${l}</button>`).join("")}</div>${tab==="app"?app:shown}`;
+}
+function settingsHtml(){
   const st=S.config.settings, n=Object.keys(S.config.driveCache).length;
   return `<div class="card">
-    <h2 style="margin-bottom:12px">Settings</h2>
+    <h2 style="margin-bottom:12px">Routes</h2>
+    ${mapsKey()?"":`<div class="note" style="margin-bottom:14px">Schedule times need your Google Maps API key (Routes API). Until it's added below, times shown are from the last calculation.</div>`}
     <label class="row" style="margin-bottom:16px;gap:10px"><input type="checkbox" data-f="showArrived" ${st.showArrived!==false?"checked":""} style="width:18px;height:18px"> <span><b>Completed button</b><br><span class="muted" style="font-size:13px">Drivers tap "Click to mark complete" when they finish each stop and the time is logged. Turn off to hide it from the driver view, schedules and printouts.</span></span></label>
     <label class="f"><span>Google Maps API key (Routes API)${GOOGLE_MAPS_KEY&&!st.mapsKey?" · using the key built into index.html":""}</span><input type="password" data-f="mapsKey" value="${esc(st.mapsKey)}" placeholder="AIza…" autocomplete="off"></label>
     <div class="row" style="margin:-4px 0 16px"><button class="btn sm" data-act="testScript">Test key</button></div>
@@ -1161,14 +1257,11 @@ function viewSettings(){
     <div class="row" style="border-top:1px solid var(--line);padding-top:12px">
       <span class="muted">${n} saved drive time${n===1?"":"s"} (reused so Google is only asked once per pair of stops)</span>
       <button class="btn sm" data-act="clearCache">Refresh drive times</button>
-      <div class="spacer"></div>
-      <button class="btn sm" data-act="export">Export backup</button>
-      <label class="btn sm">Import backup<input type="file" accept=".json" data-f="import" hidden></label>
     </div>
   </div>
   <div class="card">
     <h3>Route texts</h3>
-    <p class="muted" style="margin-top:0">Texts come from your Digivoice number and go to the cell number on the Drivers tab. Each one lists the stops and times plus a link to the driver's page.</p>
+    <p class="muted" style="margin-top:0">Texts come from your Digivoice number and go to the cell number on the Drivers tab. Each one lists the shop departure time and the stops in order, plus a link to the driver's page.</p>
     <label class="row" style="margin-bottom:12px;gap:10px"><input type="checkbox" data-f="autoText" ${st.autoText?"checked":""} style="width:18px;height:18px"> <span><b>Text drivers automatically</b><br><span class="muted" style="font-size:13px">Sends each route once on its day, before the shop departure time.</span></span></label>
     <label class="row" style="margin-bottom:12px;gap:10px"><input type="checkbox" data-f="changeTexts" ${st.changeTexts!==false?"checked":""} style="width:18px;height:18px"> <span><b>Text changes after a route is sent</b><br><span class="muted" style="font-size:13px">If you add or remove a stop after the driver got his route, he gets a short text with just the change, a few minutes after your last edit.</span></span></label>
     <label class="f"><span>How long before departure</span><select data-f="textLeadMin">${[[60,"1 hour"],[90,"1½ hours"],[120,"2 hours"],[180,"3 hours"],[240,"4 hours"]].map(([v,l])=>`<option value="${v}" ${Number(st.textLeadMin||120)===v?"selected":""}>${l}</option>`).join("")}</select></label>
@@ -1190,6 +1283,12 @@ function viewSettings(){
     <p class="muted" style="margin-top:0">A copy of drivers, locations, templates, settings, profiles and exemptions is saved in Firebase once a day when the office opens the Driver Hub. Backups are never deleted. Uploaded document files aren't copied; they are never touched by a restore.</p>
     <div id="backupList">${backupListHtml()}</div>
     <button class="btn sm" data-act="loadBackups">${S.backups?"Refresh list":"Show last 14 days"}</button>
+  </div>
+  <div class="card">
+    <h3>Backup file</h3>
+    <p class="muted" style="margin-top:0">Download everything to your computer, or bring in a backup file. Importing only adds what's missing; nothing already here is removed, and a copy of the current data downloads first.</p>
+    <div class="row"><button class="btn sm" data-act="export">Export backup</button>
+    <label class="btn sm">Import backup<input type="file" accept=".json" data-f="import" hidden></label></div>
   </div>
   <div class="card">
     <h3>Required documents</h3>
@@ -1252,7 +1351,7 @@ function viewAccess(){
         <td style="min-width:150px"><input type="text" class="drv-name" data-f="drvName" data-id="${d.id}" value="${esc(d.name)}"></td>
         <td style="white-space:nowrap">${KINDS.map(([k,l])=>`<label class="kind"><input type="checkbox" data-f="drvKind" data-id="${d.id}" data-k="${k}" ${(d.kinds||[]).includes(k)?"checked":""}> ${l}</label>`).join("")}</td>
         <td><input type="tel" class="drv-phone" data-f="drvPhone" data-id="${d.id}" value="${esc(fmtPhone(phoneOf(d)))}" placeholder="Cell"></td>
-        <td>${n?`${n} on file ${w&&w.rank<3?statusPill(w):""}`:`<span class="muted">None yet</span>`}${c.items.some(x=>x.state==="exempt")?`<div class="muted" style="font-size:12px;margin-top:2px">Has exemptions</div>`:""}${c.ok?"":`<div style="white-space:normal;max-width:260px;margin-top:4px"><span class="pill bad">${c.bad.some(x=>x.state==="missing")?"Missing":"Expired"}</span> <span style="font-size:13px;color:var(--late)">${esc(reqSummary(c))}</span></div>`}</td>
+        <td>${n?`${n} on file ${w&&w.rank<3?statusPill(w):""}`:`<span class="muted">None yet</span>`}${exemptAll(d.id)?`<div class="muted" style="font-size:12px;margin-top:2px">Exempt from all</div>`:c.items.some(x=>x.state==="exempt")?`<div class="muted" style="font-size:12px;margin-top:2px">Has exemptions</div>`:""}${c.ok?"":`<div style="white-space:normal;max-width:260px;margin-top:4px"><span class="pill bad">${c.bad.some(x=>x.state==="missing")?"Missing":"Expired"}</span> <span style="font-size:13px;color:var(--late)">${esc(reqSummary(c))}</span></div>`}</td>
         <td style="font-size:14px">${lg?`${esc(lg.login||"")}${lg.active===false?` <span class="pill none">Off</span>`:""}`:`<span class="muted">No login</span>`}</td>
         <td style="white-space:nowrap"><button class="btn sm primary" data-act="openFile" data-id="${d.id}">Open file</button>
           <button class="btn sm" data-act="cardFor" data-id="${d.id}">QR card</button></td>
@@ -1318,7 +1417,7 @@ function viewDriverFile(){
 function viewDocuments(){
   const f=S.docFilter||"attention";
   let list=Object.values(latestDocs()).filter(d=>driverById(d.driverId)?.active!==false);
-  if(f==="attention") list=list.filter(d=>docStatus(d).rank<=2);
+  if(f==="attention") list=list.filter(d=>docStatus(d).rank<=2&&!docQuiet(d));
   if(f==="none") list=list.filter(d=>!d.expires);
   list.sort((a,b)=>docStatus(a).rank-docStatus(b).rank||String(a.expires||"9").localeCompare(String(b.expires||"9")));
   const chip=(k,l)=>`<button class="chip ${f===k?"on":""}" data-act="docFilter" data-k="${k}">${l}</button>`;
@@ -1327,7 +1426,7 @@ function viewDocuments(){
     <p class="muted" style="margin-top:0">The newest copy of each driver's documents, most urgent first. Red is expired, yellow is due within 30 days, light yellow within 60.</p>
     <div class="chips">${chip("attention","Needs attention")}${chip("all","All")}${chip("none","No expiration date")}</div>
     ${f!=="none"?missingTable():""}
-    ${docRows(list,{office:true,showDriver:true})}
+    ${docRows(list,{office:true,showDriver:true,empty:f==="attention"?"Nothing needs attention.":f==="none"?"Every document has an expiration date.":"No documents yet."})}
   </div>`;
 }
 function downloadBackup(label=""){
@@ -1478,18 +1577,27 @@ function currentTarget(){
 }
 
 document.addEventListener("click",async e=>{
-  const nb=e.target.closest("#nav button"); if(nb){ S.view=nb.dataset.view; S.histOpen=false; S.driver=null; render(); return; }
+  const nb=e.target.closest("#nav button"); if(nb){ S.view=nb.dataset.view; S.histOpen=false; S.driver=null; document.querySelector("header").classList.remove("open"); render(); return; }
   const b=e.target.closest("[data-act]"); if(!b) return;
   const act=b.dataset.act, i=Number(b.dataset.i), tgt=currentTarget();
   switch(act){
     case "goto": e.preventDefault(); S.view=b.dataset.view; render(); break;
     case "pick": S.selSchedule=b.dataset.id; render(); recalc(currentTarget()); break;
+    case "schedTab": S.schedTab=b.dataset.k; if(b.dataset.k!=="month") S.calSel=null; render(); break;
+    case "calMonth": S.calMonth=b.dataset.m; render(); break;
+    case "calPick": S.calSel=b.dataset.id; S.selSchedule=b.dataset.id; render(); recalc(currentTarget()); break;
     case "pickTpl": S.selTemplate=b.dataset.id; render(); recalc(currentTarget()); break;
     case "histOpen": S.selSchedule=b.dataset.id; S.histOpen=true; render(); break;
     case "histBack": S.histOpen=false; render(); break;
     case "insert": tgt.stops.splice(i+1,0,{loc:"",time:"",notes:"",arrived:"",...(tgt.kind==="template"?{sid:uid()}:{})}); tgt.save(); recalc(tgt); break;
     case "add": tgt.stops.push({loc:"",time:"",notes:"",arrived:"",...(tgt.kind==="template"?{sid:uid()}:{})}); tgt.save(); recalc(tgt); break;
-    case "remove": tgt.stops.splice(i,1); tgt.save(); recalc(tgt); break;
+    case "remove": { const gone=tgt.stops[i]; tgt.stops.splice(i,1); tgt.save(); recalc(tgt);
+      showUndo(`Removed ${locById(gone?.loc)?.name||"a stop"}.`, {kind:tgt.kind, id:tgt.obj.id, index:i, stop:gone}); break; }
+    case "undoRemove": { const u=S.undo; hideUndo(); if(!u) break;
+      const obj=u.kind==="template"?S.config.templates.find(t=>t.id===u.id):S.schedules[u.id]; if(!obj) return toast("That route is gone.");
+      obj.stops.splice(Math.min(u.index,obj.stops.length),0,u.stop);
+      const t2={stops:obj.stops,obj,kind:u.kind,save:u.kind==="template"?()=>Store.saveConfig(S.config):()=>Store.saveSchedule(obj,S.schedules)};
+      t2.save(); render(); recalc(t2); toast("Stop put back."); break; }
     case "retry": Calc.failed={}; recalc(tgt); break;
     case "print": printSchedule(tgt.obj); break;
     case "driver": S.driver=tgt.obj.id; renderDriver(); break;
@@ -1517,6 +1625,8 @@ document.addEventListener("click",async e=>{
       }catch(e){ toast("Key test failed: "+e.message,8000); }
       break; }
     case "install": Install.run(); break;
+    case "menu": document.querySelector("header").classList.toggle("open"); break;
+    case "setTab": S.setTab=b.dataset.k; render(); break;
     case "signOut": e.preventDefault(); S.driver=null; S.view=""; await Store.signOut(); break;
     case "openFile": e.preventDefault(); S.fileFor=b.dataset.id; S.view="file"; render(); window.scrollTo(0,0); break;
     case "backDrivers": S.view="access"; render(); break;
@@ -1655,7 +1765,7 @@ document.addEventListener("click",async e=>{
     case "ooCancel": $("#oneOffModal")?.remove(); break;
     case "ooCreate": { const date=$("#ooDate").value; if(!date) return toast("Pick a date.");
       const id=createOneOff({name:$("#ooName").value.trim(),date,driverId:$("#ooDriver").value,from:$("#ooFrom").value});
-      $("#oneOffModal")?.remove(); S.view="week"; S.selSchedule=id; render(); recalc(currentTarget());
+      $("#oneOffModal")?.remove(); S.view="week"; S.selSchedule=id; S.schedTab=S.schedules[id]&&S.schedules[id].date>=ymd(weekStart(1))?"next":"this"; S.calSel=null; render(); recalc(currentTarget());
       if(date<ymd(weekStart(0))) toast("That date is in a past week, so it's filed under History."); break; }
     case "addDriver": { const name=prompt("Driver's name"); if(!name||!name.trim()) return;
       const d={id:uid(),name:name.trim(),active:true,kinds:["deliveries"]}; (S.config.drivers=S.config.drivers||[]).push(d); Store.saveProfile(d.id,{name:d.name}); S.accessFor=d.id; Store.saveConfig(S.config); render(); break; }
@@ -1819,7 +1929,8 @@ const Install = {
   android(){ return /Android/i.test(navigator.userAgent); },
   /* Always offer help unless it's already running as an installed app */
   canOffer(){ return !this.standalone(); },
-  refresh(){ const b=$("#installBtn"); if(b) b.hidden=!this.canOffer(); },
+  /* Office installs from Settings; drivers keep the button in the header */
+  refresh(){ const b=$("#installBtn"); if(b) b.hidden=!this.canOffer()||Auth.role!=="driver"; },
   async run(){
     if(this.prompt){
       try{

@@ -21,7 +21,7 @@ export default async (req) => {
         role = "driver";
         driverId = String(b.driverId || "");
         if (!driverId) return json(400, { error: "Missing driver." });
-        const taken = await db().collection("users").where("driverId", "==", driverId).where("role", "==", "driver").get();
+        const taken = await db().collection("users").where("driverId", "==", driverId).get();
         if (!taken.empty) return json(409, { error: "This driver already has a login." });
       } else if (b.kind === "office") {
         email = login = String(b.email || "").trim().toLowerCase();
@@ -44,6 +44,28 @@ export default async (req) => {
       return json(200, { ok: true, uid: user.uid, login });
     }
 
+    const isOwner = OWNER_EMAILS.includes(me.email);
+
+    /* Owner only: link an office login (or the owner's own login) to a driver, so it can switch to that driver's side */
+    if (b.action === "linkDriver") {
+      if (!isOwner) return json(403, { error: "Only the owner can change who drives." });
+      const uid = String(b.uid || ""), driverId = String(b.driverId || "");
+      if (!uid) return json(400, { error: "Missing login." });
+      if (driverId) {
+        const taken = await db().collection("users").where("driverId", "==", driverId).get();
+        if (taken.docs.some(d => d.id !== uid)) return json(409, { error: "That driver already has a login linked." });
+      }
+      const ref = db().collection("users").doc(uid), cur = await ref.get();
+      if (!cur.exists) {
+        if (uid !== me.uid) return json(404, { error: "That login wasn't found." });
+        await ref.set({ role: "office", driverId, login: me.email, name: "Dave", active: true, createdAt: new Date().toISOString(), createdBy: me.email });
+      } else {
+        if (cur.data().role !== "office") return json(400, { error: "Only office logins can be linked this way." });
+        await ref.update({ driverId });
+      }
+      return json(200, { ok: true });
+    }
+
     const uid = String(b.uid || "");
     const doc = await db().collection("users").doc(uid).get();
     if (!uid || !doc.exists) return json(404, { error: "That login wasn't found." });
@@ -52,6 +74,14 @@ export default async (req) => {
       const password = String(b.password || "");
       if (password.length < 8) return json(400, { error: "Password must be at least 8 characters." });
       await auth().updateUser(uid, { password });
+      return json(200, { ok: true });
+    }
+    /* Owner only: let a driver's login also use the office side (or take it away again) */
+    if (b.action === "setOffice") {
+      if (!isOwner) return json(403, { error: "Only the owner can give office access." });
+      const d = doc.data();
+      if (!d.driverId) return json(400, { error: "This login isn't linked to a driver." });
+      await doc.ref.update({ role: b.on === true ? "office" : "driver" });
       return json(200, { ok: true });
     }
     if (b.action === "setActive") {

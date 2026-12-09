@@ -437,6 +437,9 @@ const Store = (()=>{
     unsubs.push(docsQ.onSnapshot(qs=>{
       S.docs={}; qs.forEach(d=>{ S.docs[d.id]={id:d.id,...d.data()}; }); if(S.config) softRender();
     }, err=>toast("Firebase error: "+err.message)));
+    /* Forms library: office sees everything; drivers only what's shared with drivers */
+    const libQ = role==="office" ? db.collection("libraryDocs") : db.collection("libraryDocs").where("forDrivers","==",true);
+    unsubs.push(libQ.onSnapshot(qs=>{ S.lib={}; qs.forEach(d=>{ S.lib[d.id]={id:d.id,...d.data()}; }); if(S.config) softRender(); }, err=>console.warn("Forms:",err.message)));
     if(role==="office"){
       unsubs.push(db.collection("driverProfiles").onSnapshot(qs=>{ S.profiles={}; qs.forEach(d=>S.profiles[d.id]=d.data()); if(S.config) softRender(); }));
       unsubs.push(db.collection("users").onSnapshot(qs=>{ S.users={}; qs.forEach(d=>S.users[d.id]={uid:d.id,...d.data()}); if(S.config) softRender(); }));
@@ -497,6 +500,21 @@ const Store = (()=>{
     return parts.join("");
   }
   async function updateDoc(id,data){ return db.collection("driverDocs").doc(id).update(data); }
+  async function uploadForm(meta, base64){
+    const ref=db.collection("libraryDocs").doc();
+    const parts=[]; for(let k=0;k<base64.length;k+=CHUNK) parts.push(base64.slice(k,k+CHUNK));
+    const batch=db.batch();
+    batch.set(ref,{...meta, archived:false, chunks:parts.length, uploadedBy:Auth.user.uid, uploadedByName:Auth.name, uploadedAt:new Date().toISOString()});
+    parts.forEach((p,n)=>batch.set(ref.collection("chunks").doc(String(n)),{n, data:p}));
+    await batch.commit();
+    return ref.id;
+  }
+  async function readFormFile(id){
+    const qs=await db.collection("libraryDocs").doc(id).collection("chunks").get();
+    const parts=[]; qs.forEach(d=>parts[d.data().n]=d.data().data);
+    return parts.join("");
+  }
+  async function updateForm(id,data){ return db.collection("libraryDocs").doc(id).update(data); }
   async function deleteDoc(id){
     const ref=db.collection("driverDocs").doc(id);
     const qs=await ref.collection("chunks").get();
@@ -535,7 +553,7 @@ const Store = (()=>{
   }
   function signOut(){ return auth.signOut(); }
   async function idToken(){ return auth.currentUser ? auth.currentUser.getIdToken() : ""; }
-  return {init, saveConfig, saveSchedule, deleteSchedule, saveProfile, uploadDoc, readDocFile, updateDoc, deleteDoc, signIn, signOut, idToken, useFirebase, allowRemove, backupToday, listBackups, readBackup};
+  return {init, saveConfig, saveSchedule, deleteSchedule, saveProfile, uploadDoc, readDocFile, updateDoc, deleteDoc, signIn, signOut, idToken, useFirebase, allowRemove, backupToday, listBackups, readBackup, uploadForm, readFormFile, updateForm};
 })();
 
 /* Login screen, no-access screen and errors */
@@ -565,6 +583,7 @@ document.addEventListener("submit",async e=>{
 
 /* ================= State ================= */
 const S = {
+  lib:{}, formCat:"all",
   config:null, schedules:{},
   driverMode:false, driverId:"", docs:{}, profiles:{}, users:{},
   view:"week", selSchedule:null, selTemplate:null, driver:null, histFilter:"all"
@@ -598,8 +617,10 @@ function schedDriverId(s){
   return S.config.templates.find(t=>t.id===s.templateId)?.driverId||"";
 }
 function driverNameOf(s){ return driverById(schedDriverId(s))?.name||""; }
-function driverOptions(sel,blankLabel="Unassigned"){
-  return `<option value="">${blankLabel}</option>`+(S.config.drivers||[]).map(d=>`<option value="${d.id}" ${d.id===sel?"selected":""}>${esc(d.name)}</option>`).join("");
+/* Route driver lists show pickup drivers (plus whoever is already assigned) */
+function firstPickupDriver(){ return (S.config.drivers||[]).find(d=>d.active!==false&&(!d.kinds||d.kinds.includes("pickups")))?.id||""; }
+function driverOptions(sel,blankLabel="Unassigned",everyone=false){
+  return `<option value="">${blankLabel}</option>`+(S.config.drivers||[]).filter(d=>everyone||d.id===sel||(d.active!==false&&(!d.kinds||d.kinds.includes("pickups")))).map(d=>`<option value="${d.id}" ${d.id===sel?"selected":""}>${esc(d.name)}</option>`).join("");
 }
 /* ---------- Route texts (Digivoice, through the Netlify function) ---------- */
 async function callFn(name,payload){
@@ -897,7 +918,7 @@ function openOneOffForm(){
   box.innerHTML=`<div class="modal"><h3>New one-off pickup</h3>
     <label class="f"><span>Name</span><input type="text" id="ooName" placeholder="One-off pickup"></label>
     <label class="f"><span>Date</span><input type="date" id="ooDate" value="${todayYmd()}"></label>
-    <label class="f"><span>Driver</span><select id="ooDriver">${driverOptions(S.config.drivers?.[0]?.id||"")}</select></label>
+    <label class="f"><span>Driver</span><select id="ooDriver">${driverOptions(firstPickupDriver())}</select></label>
     <label class="f"><span>Start with</span><select id="ooFrom"><option value="">Blank (shop, then add stops)</option>${tplOrder().map(t=>`<option value="${t.id}">Copy of ${esc(tplLabel(t))}</option>`).join("")}</select></label>
     <div class="row"><button class="btn" data-act="ooCancel">Cancel</button><div class="spacer"></div><button class="btn primary" data-act="ooCreate">Create</button></div></div>`;
   box.addEventListener("click",e=>{ if(e.target===box) box.remove(); });
@@ -915,7 +936,7 @@ function openTplForm(fromId){
     ${src?`<p class="muted" style="margin-top:0">Copies the stops, order, departure time and notes. ${esc(src.name)} itself stays as it is.</p>`:""}
     <label class="f"><span>Name</span><input type="text" id="tfName" value="${esc(src?src.name:"")}" placeholder="e.g. Wednesday north route"></label>
     <label class="f"><span>Day</span><select id="tfDay">${[1,2,3,4,5,6,0].map(w=>`<option value="${w}" ${w===wd?"selected":""}>${DAY_NAMES[w]}</option>`).join("")}</select></label>
-    <label class="f"><span>Default driver</span><select id="tfDriver">${driverOptions(src?schedDriverId(src):(S.config.drivers?.[0]?.id||""))}</select></label>
+    <label class="f"><span>Default driver</span><select id="tfDriver">${driverOptions(src?schedDriverId(src):firstPickupDriver())}</select></label>
     <label class="f"><span>First run</span><select id="tfStart">${dates(wd)}</select></label>
     <div class="row"><button class="btn" data-act="tfCancel">Cancel</button><div class="spacer"></div><button class="btn primary" data-act="tfCreate" data-from="${src?esc(src.id):""}">Save template</button></div></div>`;
   box.addEventListener("click",e=>{ if(e.target===box) box.remove(); });
@@ -1022,9 +1043,11 @@ function isPast(s){ return s.date<ymd(weekStart(0)); }
 function canSwitch(){ return Auth.role==="office"&&!!Auth.driverId; }
 function driverSide(){ return Auth.role==="driver"||(canSwitch()&&S.side==="driver"); }
 function isOwnerLogin(){ return OWNER_EMAILS.includes(String(Auth.user?.email||"").toLowerCase()); }
+/* Routes here are pickups only: a driver set to deliveries only sees just their documents */
+function drivesPickups(id){ const d=driverById(id); return !d||!d.kinds||d.kinds.includes("pickups"); }
 function navFor(){
-  if(driverSide()) return [["myroutes","My routes"],["mydocs","My documents"]];
-  return [["week","Schedule"],["history","History"],["templates","Templates"],["locations","Locations"],["access","Drivers"],["documents","Documents"],["settings","Settings"]];
+  if(driverSide()) return drivesPickups(Auth.driverId)?[["myroutes","My routes"],["mydocs","My documents"],["forms","Forms"]]:[["mydocs","My documents"],["forms","Forms"]];
+  return [["week","Schedule"],["history","History"],["templates","Templates"],["locations","Locations"],["access","Drivers"],["documents","Documents"],["forms","Forms"],["settings","Settings"]];
 }
 function render(){
   if(!Auth.role||!S.config) return;
@@ -1038,8 +1061,9 @@ function render(){
   if(S.driverMode) S.driverId=Auth.driverId;
   document.body.classList.toggle("driver-only",false);
   Install.refresh();
-  if(S.driverMode){ app.innerHTML = S.view==="mydocs" ? viewMyDocs() : viewDriverHome(); renderDriver(); return; }
-  const v={access:viewAccess,file:viewDriverFile,documents:viewDocuments,week:viewWeek,history:viewHistory,templates:viewTemplates,locations:viewLocations,settings:viewSettings}[S.view];
+  if(S.driverMode){ if(!drivesPickups(Auth.driverId)&&S.view==="myroutes"){ S.driver=null; S.view="mydocs"; }
+    app.innerHTML = S.view==="forms" ? viewForms() : S.view==="mydocs" ? viewMyDocs() : viewDriverHome(); renderDriver(); return; }
+  const v={access:viewAccess,file:viewDriverFile,documents:viewDocuments,forms:viewForms,week:viewWeek,history:viewHistory,templates:viewTemplates,locations:viewLocations,settings:viewSettings}[S.view];
   app.innerHTML=v();
   renderDriver();
 }
@@ -1371,7 +1395,7 @@ function viewAccess(){
       ${link?`<button class="btn" data-act="copyLink">Copy link</button><button class="btn primary" data-act="printAccess">Print card</button>`:""}</div>
     ${shareNote}
     <div class="row" style="gap:12px;align-items:flex-end;margin-bottom:12px">
-      <label class="f" style="margin:0;min-width:200px"><span>Card for</span><select data-f="accessFor">${driverOptions(S.accessFor,"Any driver")}</select></label>
+      <label class="f" style="margin:0;min-width:200px"><span>Card for</span><select data-f="accessFor">${driverOptions(S.accessFor,"Any driver",true)}</select></label>
       <label class="f" style="margin:0;flex:1;min-width:240px"><span>Site address the code points to</span><input type="text" data-f="siteUrl" value="${esc(S.config.settings.siteUrl)}" placeholder="${esc(siteBase()||"https://your-site.netlify.app")}"></label>
     </div>
     ${link?`<div class="access">
@@ -1496,6 +1520,53 @@ function linkSelect(uid,cur){
   return `<label class="row" style="gap:6px;font-size:13px"><span class="muted">Also drives as</span>
     <select data-f="linkDriver" data-uid="${esc(uid)}" style="padding:5px 8px;border:1px solid var(--line);border-radius:8px">
       <option value="">Nobody</option>${(S.config.drivers||[]).filter(d=>d.id===cur||!taken.has(d.id)).map(d=>`<option value="${d.id}" ${d.id===cur?"selected":""}>${esc(d.name)}</option>`).join("")}</select></label>`;
+}
+/* ---------- Forms library: blank forms, policies and other shared files ---------- */
+const FORM_CATS=["Blank forms","Policies","Safety","Training"];
+function fmtSize(n){ return n>1048576?(n/1048576).toFixed(1)+" MB":Math.max(1,Math.round(n/1024))+" KB"; }
+function viewForms(){
+  const office=!driverSide();
+  const all=Object.values(S.lib).filter(f=>office||f.forDrivers===true);
+  const live=all.filter(f=>!f.archived), archived=all.filter(f=>f.archived);
+  const cats=[...new Set([...live.map(f=>f.category||"Other")])].sort();
+  if(S.formCat!=="all"&&!cats.includes(S.formCat)) S.formCat="all";
+  const q=(S.formQ||"").toLowerCase();
+  const list=live.filter(f=>(S.formCat==="all"||(f.category||"Other")===S.formCat)&&(!q||[f.title,f.notes,f.fileName,f.category].join(" ").toLowerCase().includes(q)));
+  const groups={}; list.forEach(f=>(groups[f.category||"Other"]=groups[f.category||"Other"]||[]).push(f));
+  const row=f=>`<div class="list-item"><div style="flex:1;min-width:0"><b>${esc(f.title)}</b>${office&&!f.forDrivers?` <span class="tag">Office only</span>`:""}
+      <div class="muted" style="font-size:13px">${esc(f.fileName||"")} · ${fmtSize(f.size||0)} · ${esc(fmtDate((f.uploadedAt||"").slice(0,10)))}${f.notes?` · ${esc(f.notes)}`:""}</div></div>
+      <button class="btn sm primary" data-act="openForm" data-id="${f.id}">Open</button>
+      ${office?`<label class="row" style="gap:6px;font-size:13px;white-space:nowrap"><input type="checkbox" data-f="formDrivers" data-id="${f.id}" ${f.forDrivers?"checked":""}> Drivers can see</label>
+      <button class="btn sm" data-act="replaceForm" data-id="${f.id}">Replace file</button>
+      <button class="btn sm" data-act="archiveForm" data-id="${f.id}">Archive</button>`:""}</div>`;
+  const allCats=[...new Set([...FORM_CATS,...cats])];
+  return `${office?`<div class="card"><h3>Add a form</h3>
+    <div class="row" style="gap:12px;align-items:flex-end">
+      <label class="f" style="margin:0;flex:2;min-width:200px"><span>Title</span><input type="text" id="fmTitle" placeholder="e.g. Accident report form"></label>
+      <label class="f" style="margin:0;flex:1;min-width:160px"><span>Category</span><input type="text" id="fmCat" list="fmCats" value="Blank forms"></label>
+    </div>
+    <datalist id="fmCats">${allCats.map(c=>`<option value="${esc(c)}">`).join("")}</datalist>
+    <label class="f" style="margin:12px 0"><span>Notes (optional)</span><input type="text" id="fmNotes" placeholder="e.g. Fill out within 24 hours of any accident"></label>
+    <div class="row" style="gap:12px">
+      <input type="file" id="fmFile">
+      <label class="row" style="gap:6px"><input type="checkbox" id="fmDrivers" checked style="width:18px;height:18px"> Drivers can see this</label>
+      <div class="spacer"></div><button class="btn primary" data-act="addForm">Upload</button>
+    </div>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">PDF, Word, Excel or a photo, up to about 7 MB.</p></div>`:""}
+  <div class="card">
+    <div class="row" style="margin-bottom:10px"><h2 style="margin-right:12px">Forms</h2>
+      <input type="text" data-f="formQ" value="${esc(S.formQ||"")}" placeholder="Search" style="flex:1;max-width:280px;padding:8px 10px;border:1px solid var(--line);border-radius:8px"></div>
+    ${cats.length>1?`<div class="chips">${["all",...cats].map(c=>`<button class="chip ${S.formCat===c?"on":""}" data-act="formCat" data-k="${esc(c)}">${c==="all"?"All":esc(c)}</button>`).join("")}</div>`:""}
+    ${list.length?Object.keys(groups).sort().map(g=>`<h3 style="margin:14px 0 6px">${esc(g)}</h3>${groups[g].sort((a,b)=>a.title.localeCompare(b.title)).map(row).join("")}`).join("")
+      :`<div class="empty">${live.length?"Nothing matches.":office?"No forms yet. Add one above.":"No forms shared yet."}</div>`}
+  </div>
+  ${office&&archived.length?`<div class="card"><details><summary style="cursor:pointer;font-weight:600">Archived (${archived.length})</summary>
+    <p class="muted">Archived forms are kept but hidden from the list${archived.some(f=>f.replacedBy)?"; older versions of replaced files are here too":""}.</p>
+    ${archived.sort((a,b)=>String(b.uploadedAt).localeCompare(String(a.uploadedAt))).map(f=>`<div class="list-item"><div style="flex:1"><b>${esc(f.title)}</b><div class="muted" style="font-size:13px">${esc(f.fileName||"")} · ${esc(fmtDate((f.uploadedAt||"").slice(0,10)))}${f.replacedBy?" · replaced by a newer file":""}</div></div>
+      <button class="btn sm" data-act="openForm" data-id="${f.id}">Open</button><button class="btn sm" data-act="restoreForm" data-id="${f.id}">Restore</button></div>`).join("")}</details></div>`:""}`;
+}
+async function pickFile(){
+  return new Promise(res=>{ const i=document.createElement("input"); i.type="file"; i.onchange=()=>res(i.files[0]||null); i.click(); });
 }
 function missingTable(){
   const rows=[];
@@ -1662,6 +1733,34 @@ document.addEventListener("click",async e=>{
     case "restoreDriver": { const id=b.dataset.id; if(driverById(id)) break;
       const name=prompt("Driver's name for these documents", profileOf(id).name||""); if(!name||!name.trim()) return;
       S.config.drivers.push({id,name:name.trim(),active:true,kinds:["deliveries"]}); Store.saveProfile(id,{name:name.trim()}); Store.saveConfig(S.config); render(); toast(`${name.trim()} restored with their documents.`); break; }
+    case "formCat": S.formCat=b.dataset.k; render(); break;
+    case "addForm": { const title=$("#fmTitle").value.trim(), file=$("#fmFile").files[0];
+      if(!title) return toast("Give the form a title.");
+      if(!file) return toast("Choose the file first.");
+      b.disabled=true; toast("Uploading…",20000);
+      try{ const f=await fileToBase64(file); if(f.base64.length>9.5e6) throw new Error("That file is too large.");
+        await Store.uploadForm({title, category:$("#fmCat").value.trim()||"Other", notes:$("#fmNotes").value.trim(), forDrivers:$("#fmDrivers").checked, fileName:f.fileName, mime:f.mime, size:Math.round(f.base64.length*0.75)}, f.base64);
+        toast("Uploaded."); ["#fmTitle","#fmNotes","#fmFile"].forEach(q=>{ const x=$(q); if(x) x.value=""; });
+      }catch(err){ toast("Upload failed: "+err.message,8000); } finally{ b.disabled=false; } break; }
+    case "openForm": { const f=S.lib[b.dataset.id]; if(!f) return;
+      const inline=/^(application\/pdf|image\/)/.test(f.mime||""); const w=inline?window.open("","_blank"):null;
+      try{ const base64=await Store.readFormFile(f.id);
+        const bin=atob(base64), bytes=new Uint8Array(bin.length); for(let k=0;k<bin.length;k++) bytes[k]=bin.charCodeAt(k);
+        const url=URL.createObjectURL(new Blob([bytes],{type:f.mime}));
+        if(w) w.location.href=url; else { const a=document.createElement("a"); a.href=url; a.download=f.fileName||"form"; document.body.appendChild(a); a.click(); a.remove(); }
+      }catch(err){ if(w) w.close(); toast("Couldn't open it: "+err.message,6000); } break; }
+    case "replaceForm": { const old=S.lib[b.dataset.id]; if(!old) return;
+      const file=await pickFile(); if(!file) return;
+      toast("Uploading…",20000);
+      try{ const f=await fileToBase64(file); if(f.base64.length>9.5e6) throw new Error("That file is too large.");
+        const id=await Store.uploadForm({title:old.title, category:old.category||"Other", notes:old.notes||"", forDrivers:!!old.forDrivers, fileName:f.fileName, mime:f.mime, size:Math.round(f.base64.length*0.75), replaces:old.id}, f.base64);
+        await Store.updateForm(old.id,{archived:true, replacedBy:id});
+        toast("Replaced. The older file is kept under Archived.",6000);
+      }catch(err){ toast("Replace failed: "+err.message,8000); } break; }
+    case "archiveForm": { const f=S.lib[b.dataset.id]; if(!f) return;
+      if(!confirm(`Archive "${f.title}"? It's hidden from the list but kept, and you can restore it any time.`)) break;
+      await Store.updateForm(f.id,{archived:true}); toast("Archived."); break; }
+    case "restoreForm": await Store.updateForm(b.dataset.id,{archived:false}); toast("Restored."); break;
     case "pickReq": { const inp=$("#upName"); if(inp){ inp.value=b.dataset.name; inp.scrollIntoView({behavior:"smooth",block:"center"}); setTimeout(()=>$("#upExp")?.focus(),300); } break; }
     case "addReq": { const name=$("#reqName").value.trim(); if(!name) return toast("Enter the document name.");
       const st=S.config.settings; st.requiredDocs=st.requiredDocs||[];
@@ -1875,6 +1974,8 @@ document.addEventListener("change",async e=>{
       if(f==="exDocUntil"){ const k=norm(el.dataset.name); ex.docs[k]={...(ex.docs[k]||{}), until:el.value||""}; }
       S.profiles[id]={...profileOf(id), exempt:ex};
       Store.saveProfile(id,{exempt:ex}); toast("Saved."); render(); break; }
+    case "formDrivers": await Store.updateForm(el.dataset.id,{forDrivers:el.checked}); toast(el.checked?"Drivers can see it.":"Office only now."); break;
+    case "formQ": S.formQ=el.value; render(); break;
     case "officeAccess": { const on=el.checked;
       if(on&&!confirm("Give this login the office side? They'll see and edit everything: all drivers, documents, routes and settings.")){ el.checked=false; break; }
       try{ await callFn("manage-users",{action:"setOffice",uid:el.dataset.uid,on}); toast(on?"Office access on. They'll see the switch next time they open the app.":"Office access off."); }
@@ -2002,7 +2103,7 @@ Store.init(({config,schedules,first})=>{
       setTimeout(()=>Store.backupToday(()=>({config:clone2(S.config),schedules:clone2(S.schedules),profiles:clone2(S.profiles)})),4000); }
   } else if(first){
     S.view="myroutes"; S.driverId=Auth.driverId;
-    const t=upcomingSchedules().filter(x=>x.date===todayYmd()); if(t.length===1) S.driver=t[0].id;
+    const t=upcomingSchedules().filter(x=>x.date===todayYmd()); if(t.length===1&&drivesPickups(Auth.driverId)) S.driver=t[0].id;
   }
   const a=document.activeElement;
   if(!first && a && a.matches("input,select,textarea") && $("#app").contains(a)) return; // don't clobber typing

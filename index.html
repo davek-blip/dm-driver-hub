@@ -86,6 +86,12 @@
   .drv-phone{width:170px;border:1px solid var(--line);border-radius:6px;padding:6px 8px;background:#fff}
   .change-note{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between;background:#fff8e6;border:1px solid #f1dfae;color:#5c4400;padding:8px 12px;border-radius:8px;font-size:14px;margin-bottom:12px}
   .text-sent{font-size:13px;color:var(--ok);background:var(--ok-soft);padding:2px 8px;border-radius:999px}
+  table.vs td{vertical-align:middle}
+  table.vs tr.vs-day td{background:#f6f5f2;font-weight:700;padding-top:10px}
+  table.vs tr.vs-clash td{background:var(--late-soft)}
+  table.vs tr.vs-planned td{color:var(--muted)}
+  table.vs select{padding:5px 8px;border:1px solid var(--line);border-radius:8px;min-width:140px}
+  .vs-warn{color:var(--late);font-size:12px;font-weight:600;margin-top:3px}
   .cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
   .cal-h{font-size:12px;font-weight:600;color:var(--muted);text-transform:uppercase;padding:4px 6px}
   .cal-day{min-height:96px;border:1px solid var(--line);border-radius:8px;padding:4px;background:#fff;display:flex;flex-direction:column;gap:3px}
@@ -116,7 +122,7 @@
   .summary b{font-size:16px}
   label.f{display:block;margin-bottom:12px}
   label.f span{display:block;font-size:13px;color:var(--muted);margin-bottom:4px}
-  label.f input[type=text],label.f input[type=number],label.f input[type=password],label.f input[type=date],label.f input[type=email],label.f input[type=tel],label.f select{width:100%;max-width:420px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  label.f input[type=text],label.f input[type=number],label.f input[type=password],label.f input[type=date],label.f input[type=email],label.f input[type=tel],label.f input[type=time],label.f select{width:100%;max-width:420px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
   .note{background:#fff8e6;border:1px solid #f1dfae;color:#5c4400;padding:10px 12px;border-radius:8px;font-size:14px;margin-bottom:12px}
   .empty{padding:24px;text-align:center;color:var(--muted)}
   .list-item{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid #f0ece8}
@@ -441,6 +447,7 @@ const Store = (()=>{
     const libQ = role==="office" ? db.collection("libraryDocs") : db.collection("libraryDocs").where("forDrivers","==",true);
     unsubs.push(libQ.onSnapshot(qs=>{ S.lib={}; qs.forEach(d=>{ S.lib[d.id]={id:d.id,...d.data()}; }); if(S.config) softRender(); }, err=>console.warn("Forms:",err.message)));
     if(role==="office"){
+      unsubs.push(db.collection("vehicleBookings").onSnapshot(qs=>{ S.bookings={}; qs.forEach(d=>{ S.bookings[d.id]={id:d.id,...d.data()}; }); if(S.config) softRender(); }, err=>console.warn("Vehicle bookings:",err.message)));
       unsubs.push(db.collection("driverProfiles").onSnapshot(qs=>{ S.profiles={}; qs.forEach(d=>S.profiles[d.id]=d.data()); if(S.config) softRender(); }));
       unsubs.push(db.collection("users").onSnapshot(qs=>{ S.users={}; qs.forEach(d=>S.users[d.id]={uid:d.id,...d.data()}); if(S.config) softRender(); }));
     } else if(driverId){
@@ -466,6 +473,8 @@ const Store = (()=>{
     let back=[];
     c.drivers=c.drivers||[]; c.locations=c.locations||[]; c.settings=c.settings||{};
     (serverCfg.drivers||[]).forEach(d=>{ if(!c.drivers.some(x=>x.id===d.id)&&!removals.drivers.has(d.id)){ c.drivers.push(clone(d)); back.push(d.name); } });
+    c.vehicles=c.vehicles||[];
+    (serverCfg.vehicles||[]).forEach(v=>{ if(!c.vehicles.some(x=>x.id===v.id)){ c.vehicles.push(clone(v)); back.push(v.name); } });
     c.templates=c.templates||[];
     (serverCfg.templates||[]).forEach(t=>{ if(!c.templates.some(x=>x.id===t.id)){ c.templates.push(clone(t)); back.push(t.name); } });
     (serverCfg.locations||[]).forEach(l=>{ if(!c.locations.some(x=>x.id===l.id)&&!removals.locations.has(l.id)){ c.locations.push(clone(l)); back.push(l.name); } });
@@ -515,6 +524,8 @@ const Store = (()=>{
     return parts.join("");
   }
   async function updateForm(id,data){ return db.collection("libraryDocs").doc(id).update(data); }
+  /* Other vehicle use (deliveries, errands). Cancelled ones are kept, never deleted. */
+  async function saveBooking(b){ const ref=b.id?db.collection("vehicleBookings").doc(b.id):db.collection("vehicleBookings").doc(); const {id,...rest}=b; await ref.set({...rest,updatedAt:new Date().toISOString(),by:Auth.name||""},{merge:true}); return ref.id; }
   async function deleteDoc(id){
     const ref=db.collection("driverDocs").doc(id);
     const qs=await ref.collection("chunks").get();
@@ -553,7 +564,7 @@ const Store = (()=>{
   }
   function signOut(){ return auth.signOut(); }
   async function idToken(){ return auth.currentUser ? auth.currentUser.getIdToken() : ""; }
-  return {init, saveConfig, saveSchedule, deleteSchedule, saveProfile, uploadDoc, readDocFile, updateDoc, deleteDoc, signIn, signOut, idToken, useFirebase, allowRemove, backupToday, listBackups, readBackup, uploadForm, readFormFile, updateForm};
+  return {init, saveConfig, saveSchedule, deleteSchedule, saveProfile, uploadDoc, readDocFile, updateDoc, deleteDoc, signIn, signOut, idToken, useFirebase, allowRemove, backupToday, listBackups, readBackup, uploadForm, readFormFile, updateForm, saveBooking};
 })();
 
 /* Login screen, no-access screen and errors */
@@ -583,7 +594,7 @@ document.addEventListener("submit",async e=>{
 
 /* ================= State ================= */
 const S = {
-  lib:{}, formCat:"all",
+  lib:{}, formCat:"all", bookings:{}, vsWeek:0,
   config:null, schedules:{},
   driverMode:false, driverId:"", docs:{}, profiles:{}, users:{},
   view:"week", selSchedule:null, selTemplate:null, driver:null, histFilter:"all"
@@ -898,7 +909,7 @@ async function recalcAll(){
 
 /* ================= Weekly auto-create (replaces createWeeklySchedules) ================= */
 function newScheduleFromTemplate(tpl,dateStr){
-  return { id:`${dateStr}-${tpl.id}`, date:dateStr, templateId:tpl.id, driverId:tpl.driverId||"", name:tpl.name, title:scheduleTitle(dateStr),
+  return { id:`${dateStr}-${tpl.id}`, date:dateStr, templateId:tpl.id, driverId:tpl.driverId||"", vehicleId:tpl.vehicleId||"", name:tpl.name, title:scheduleTitle(dateStr),
     stops:tpl.stops.filter((s,i)=>i===0||isDue(s,dateStr)).map(s=>({loc:s.loc,time:s.time,notes:s.notes,arrived:"",sid:s.sid||""})), createdAt:Date.now() };
 }
 function createOneOff({name,date,driverId,from}){
@@ -1047,7 +1058,7 @@ function isOwnerLogin(){ return OWNER_EMAILS.includes(String(Auth.user?.email||"
 function drivesPickups(id){ const d=driverById(id); return !d||!d.kinds||d.kinds.includes("pickups"); }
 function navFor(){
   if(driverSide()) return drivesPickups(Auth.driverId)?[["myroutes","My routes"],["mydocs","My documents"],["forms","Forms"]]:[["mydocs","My documents"],["forms","Forms"]];
-  return [["week","Schedule"],["history","History"],["templates","Templates"],["locations","Locations"],["access","Drivers"],["documents","Documents"],["forms","Forms"],["settings","Settings"]];
+  return [["week","Schedule"],["history","History"],["templates","Templates"],["locations","Locations"],["vehicles","Vehicle schedule"],["access","Drivers"],["documents","Documents"],["forms","Forms"],["settings","Settings"]];
 }
 function render(){
   if(!Auth.role||!S.config) return;
@@ -1063,7 +1074,7 @@ function render(){
   Install.refresh();
   if(S.driverMode){ if(!drivesPickups(Auth.driverId)&&S.view==="myroutes"){ S.driver=null; S.view="mydocs"; }
     app.innerHTML = S.view==="forms" ? viewForms() : S.view==="mydocs" ? viewMyDocs() : viewDriverHome(); renderDriver(); return; }
-  const v={access:viewAccess,file:viewDriverFile,documents:viewDocuments,forms:viewForms,week:viewWeek,history:viewHistory,templates:viewTemplates,locations:viewLocations,settings:viewSettings}[S.view];
+  const v={access:viewAccess,file:viewDriverFile,documents:viewDocuments,forms:viewForms,vehicles:viewVehicles,week:viewWeek,history:viewHistory,templates:viewTemplates,locations:viewLocations,settings:viewSettings}[S.view];
   app.innerHTML=v();
   renderDriver();
 }
@@ -1193,6 +1204,7 @@ function scheduleCard(s){
     ${changeNote(s)}
     <div class="row" style="margin-bottom:12px;align-items:flex-end;gap:12px">
       <label class="f" style="margin:0;min-width:180px"><span>Driver</span><select data-f="schDriver">${driverOptions(schedDriverId(s))}</select></label>
+      <label class="f" style="margin:0;min-width:160px"><span>Vehicle</span><select data-f="schVehicle">${vehicleOptions(s.vehicleId)}</select></label>
       ${isOneOff(s)?`<label class="f" style="margin:0;flex:1;min-width:200px"><span>Name</span><input type="text" data-f="ooName" value="${esc(s.name)}"></label>
       <label class="f" style="margin:0"><span>Date</span><input type="date" data-f="ooDate" value="${esc(s.date)}"></label>`:""}
     </div>
@@ -1240,6 +1252,7 @@ function viewTemplates(){
       <label class="f" style="margin:0;flex:1;min-width:200px"><span>Name</span><input type="text" data-f="tplName" value="${esc(t.name)}"></label>
       <label class="f" style="margin:0"><span>Day</span><select data-f="tplWeekday">${[1,2,3,4,5,6,0].map(w=>`<option value="${w}" ${Number(t.weekday)===w?"selected":""}>${DAY_NAMES[w]}</option>`).join("")}</select></label>
       <label class="f" style="margin:0;min-width:180px"><span>Default driver</span><select data-f="tplDriver">${driverOptions(t.driverId)}</select></label>
+      <label class="f" style="margin:0;min-width:160px"><span>Default vehicle</span><select data-f="tplVehicle">${vehicleOptions(t.vehicleId)}</select></label>
       <label class="f" style="margin:0"><span>First run</span><input type="date" data-f="tplStart" value="${esc(t.startDate||"")}"></label>
       <button class="btn" data-act="tplPause">${t.paused?"Resume":"Pause"}</button>
     </div>
@@ -1568,6 +1581,108 @@ function viewForms(){
 async function pickFile(){
   return new Promise(res=>{ const i=document.createElement("input"); i.type="file"; i.onchange=()=>res(i.files[0]||null); i.click(); });
 }
+/* ---------- Vehicle schedule ---------- */
+function vehicles(){ return S.config.vehicles||(S.config.vehicles=[]); }
+function vehicleById(id){ return vehicles().find(v=>v.id===id); }
+function vehicleOptions(sel){
+  return `<option value="">No vehicle</option>`+vehicles().filter(v=>v.id===sel||v.active!==false).map(v=>`<option value="${v.id}" ${v.id===sel?"selected":""}>${esc(v.name)}</option>`).join("");
+}
+function routeSpan(s){ const t=(s.stops||[]).map(x=>x.time).filter(Boolean); return {from:t[0]||"",to:t.length>1?t[t.length-1]:""}; }
+/* Everything that uses a vehicle on a date: routes (made or still planned) and other bookings */
+function vehicleDay(date){
+  const out=[];
+  Object.values(S.schedules).filter(x=>x.date===date).forEach(x=>{ const sp=routeSpan(x); out.push({kind:"route",id:x.id,date,what:x.name||"Route",driverId:schedDriverId(x),vehicleId:x.vehicleId||"",from:sp.from,to:sp.to,oneoff:isOneOff(x)}); });
+  plannedRuns(date,date).forEach(p=>{ const t=S.config.templates.find(x=>x.id===p.tpl); const sp=routeSpan(t||{}); out.push({kind:"planned",id:p.tpl+"|"+date,date,what:p.name,driverId:p.driverId,vehicleId:t?.vehicleId||"",from:sp.from,to:sp.to}); });
+  Object.values(S.bookings).filter(b=>b.date===date&&!b.cancelled).forEach(b=>out.push({kind:"booking",id:b.id,date,what:b.what||"Other use",driverId:b.driverId||"",vehicleId:b.vehicleId||"",from:b.from||"",to:b.to||""}));
+  return out.sort((a,b)=>(a.from||"99").localeCompare(b.from||"99")||a.what.localeCompare(b.what));
+}
+function overlaps(a,b){ if(!a.from||!b.from) return true; const ae=a.to||"23:59", be=b.to||"23:59"; return a.from<be&&b.from<ae; }
+function conflictsFor(item,day){ return item.vehicleId?day.filter(x=>x.id!==item.id&&x.vehicleId===item.vehicleId&&overlaps(item,x)):[]; }
+function vsDates(){ const d=weekStart(S.vsWeek||0), out=[]; for(let k=0;k<7;k++){ const x=new Date(d); x.setDate(d.getDate()+k); out.push(ymd(x)); } return out; }
+function vsWeekLabel(){ const w=S.vsWeek||0, ds=vsDates(); return (w===0?"This week":w===1?"Next week":w===-1?"Last week":"Week of")+` · ${fmtDate(ds[0])} to ${fmtDate(ds[6])}`; }
+function viewVehicles(){
+  const dates=vsDates(), today=todayYmd();
+  let rows="", conflicts=0, missing=0;
+  dates.forEach(date=>{
+    const day=vehicleDay(date); if(!day.length) return;
+    rows+=`<tr class="vs-day"><td colspan="6">${esc(scheduleTitle(date))}${date===today?` <span class="tag ok">Today</span>`:""}</td></tr>`;
+    day.forEach(it=>{
+      const c=conflictsFor(it,day); if(c.length) conflicts++; if(!it.vehicleId&&it.kind!=="booking") missing++;
+      const pick=it.kind==="planned"?`<span class="muted">${esc(vehicleById(it.vehicleId)?.name||"No default")} · planned</span>`
+        :`<select data-f="${it.kind==="route"?"vsRoute":"vsBooking"}" data-id="${esc(it.id)}">${vehicleOptions(it.vehicleId)}</select>`;
+      rows+=`<tr class="${c.length?"vs-clash":""} ${it.kind==="planned"?"vs-planned":""}">
+        <td><b>${esc(it.what)}</b>${it.kind==="booking"?` <span class="tag">Other use</span>`:it.oneoff?` <span class="tag oneoff">One-off</span>`:""}</td>
+        <td>${esc(driverById(it.driverId)?.name||"Unassigned")}</td>
+        <td style="white-space:nowrap">${it.from?esc(fmt12(it.from)):""}${it.to?` to ${esc(fmt12(it.to))}`:""}</td>
+        <td>${pick}${c.length?`<div class="vs-warn">Also on ${c.map(x=>esc(x.what)).join(", ")}</div>`:""}</td>
+        <td style="white-space:nowrap">${it.kind==="route"?`<button class="btn sm" data-act="vsOpen" data-id="${esc(it.id)}">Open route</button>`:it.kind==="booking"?`<button class="btn sm" data-act="vsCancel" data-id="${esc(it.id)}">Cancel</button>`:""}</td></tr>`;
+    });
+  });
+  const vs=vehicles();
+  return `<div class="card">
+    <div class="row" style="margin-bottom:10px;gap:8px">
+      <button class="btn sm" data-act="vsWeek" data-k="${(S.vsWeek||0)-1}">‹</button>
+      <h2 style="margin:0 6px">${esc(vsWeekLabel())}</h2>
+      <button class="btn sm" data-act="vsWeek" data-k="${(S.vsWeek||0)+1}">›</button>
+      ${S.vsWeek?`<button class="btn sm" data-act="vsWeek" data-k="0">This week</button>`:""}
+      <div class="spacer"></div>
+      <button class="btn primary" data-act="vsEmail">Email this schedule</button>
+    </div>
+    ${!vs.length?`<div class="note" style="margin-bottom:12px">Add your trucks under <b>Vehicles</b> below, then pick one for each route.</div>`:""}
+    ${conflicts?`<div class="reqwarn">${conflicts} assignment${conflicts===1?"":"s"} put the same vehicle on two things at once (highlighted in red).</div>`:""}
+    ${missing?`<p class="muted" style="margin:0 0 10px">${missing} route${missing===1?" has":"s have"} no vehicle yet.</p>`:""}
+    ${rows?`<div class="tbl-wrap"><table class="docs vs"><thead><tr><th>Route or use</th><th>Driver</th><th>Time</th><th>Vehicle</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>`
+      :`<div class="empty">Nothing scheduled this week.</div>`}
+    <p class="muted" style="font-size:13px;margin:10px 0 0">Planned rows come from templates and become routes two weeks ahead; set their vehicle with the template's Default vehicle.</p>
+  </div>
+  <div class="card"><h3>Other vehicle use</h3>
+    <p class="muted" style="margin-top:0">Book a vehicle for something that isn't a pickup route here, like a delivery route or an errand.</p>
+    <div class="row" style="gap:12px;align-items:flex-end">
+      <label class="f" style="margin:0"><span>Date</span><input type="date" id="bkDate" value="${esc(dates.includes(today)?today:dates[0])}"></label>
+      <label class="f" style="margin:0;flex:1;min-width:180px"><span>What for</span><input type="text" id="bkWhat" placeholder="e.g. Lancaster delivery route"></label>
+      <label class="f" style="margin:0"><span>Vehicle</span><select id="bkVehicle">${vehicleOptions("")}</select></label>
+      <label class="f" style="margin:0"><span>Driver</span><select id="bkDriver">${driverOptions("","Nobody yet",true)}</select></label>
+      <label class="f" style="margin:0"><span>From</span><input type="time" id="bkFrom"></label>
+      <label class="f" style="margin:0"><span>To</span><input type="time" id="bkTo"></label>
+      <button class="btn primary" data-act="vsBook">Add</button>
+    </div>
+  </div>
+  <div class="card"><h3>Vehicles</h3>
+    ${vs.map(v=>`<div class="list-item" style="${v.active===false?"opacity:.6":""}">
+      <input type="text" data-f="vehName" data-id="${v.id}" value="${esc(v.name)}" style="flex:1;min-width:160px;padding:6px 8px;border:1px solid var(--line);border-radius:8px">
+      <input type="text" data-f="vehNotes" data-id="${v.id}" value="${esc(v.notes||"")}" placeholder="Plate, size or notes" style="flex:2;min-width:160px;padding:6px 8px;border:1px solid var(--line);border-radius:8px">
+      <button class="btn sm" data-act="vehActive" data-id="${v.id}">${v.active===false?"Bring back":"Retire"}</button></div>`).join("")||`<div class="muted" style="margin-bottom:8px">No vehicles yet.</div>`}
+    <div class="row" style="gap:12px;margin-top:10px"><input type="text" id="vehNew" placeholder="e.g. Truck 1, white Isuzu" style="flex:1;max-width:320px;padding:8px 10px;border:1px solid var(--line);border-radius:8px"><button class="btn" data-act="vehAdd">Add vehicle</button></div>
+    <p class="muted" style="font-size:13px;margin:8px 0 0">Retired vehicles drop out of the pick lists but stay on past routes.</p>
+  </div>`;
+}
+function vehicleScheduleText(){
+  const lines=[`Dutch Meadows vehicle schedule`, vsWeekLabel().replace(" · ",", "), ""];
+  vsDates().forEach(date=>{
+    const day=vehicleDay(date); if(!day.length) return;
+    lines.push(scheduleTitle(date));
+    day.forEach(it=>{ const t=it.from?` (${fmt12(it.from)}${it.to?" to "+fmt12(it.to):""})`:"";
+      lines.push(`  ${vehicleById(it.vehicleId)?.name||"No vehicle"}: ${it.what}, ${driverById(it.driverId)?.name||"no driver"}${t}${it.kind==="planned"?" [planned]":""}`); });
+    lines.push("");
+  });
+  if(lines.length===3) lines.push("Nothing scheduled.");
+  return lines.join("\n");
+}
+function openVehicleEmail(){
+  const to=(S.config.settings.vehicleEmailTo||"");
+  const box=document.createElement("div"); box.className="modal-bg"; box.id="vsMail";
+  box.innerHTML=`<div class="modal" style="max-width:640px"><h3>Email the vehicle schedule</h3>
+    <label class="f"><span>Send to (separate addresses with commas)</span><input type="text" id="vmTo" value="${esc(to)}" placeholder="e.g. office@dutchmeadowsfarm.com"></label>
+    <label class="f"><span>Message</span><textarea id="vmBody" rows="12" style="width:100%;font:13px/1.4 ui-monospace,Consolas,monospace;padding:8px;border:1px solid var(--line);border-radius:8px">${esc(vehicleScheduleText())}</textarea></label>
+    <p class="muted" style="font-size:13px;margin:0 0 10px">Opens a new email with this filled in, ready for you to send. Nothing is ever sent automatically.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="vmCancel">Close</button><div class="spacer"></div>
+      <button class="btn" data-act="vmCopy">Copy text</button>
+      <button class="btn" data-act="vmSend" data-k="outlook">Outlook</button>
+      <button class="btn" data-act="vmSend" data-k="gmail">Gmail</button>
+      <button class="btn primary" data-act="vmSend" data-k="app">Email app</button></div></div>`;
+  box.addEventListener("click",e=>{ if(e.target===box) box.remove(); });
+  document.body.appendChild(box);
+}
 function missingTable(){
   const rows=[];
   (S.config.drivers||[]).filter(d=>d.active!==false).forEach(d=>complianceFor(d.id).items.filter(x=>x.state==="missing").forEach(x=>rows.push([d,x])));
@@ -1734,6 +1849,31 @@ document.addEventListener("click",async e=>{
       const name=prompt("Driver's name for these documents", profileOf(id).name||""); if(!name||!name.trim()) return;
       S.config.drivers.push({id,name:name.trim(),active:true,kinds:["deliveries"]}); Store.saveProfile(id,{name:name.trim()}); Store.saveConfig(S.config); render(); toast(`${name.trim()} restored with their documents.`); break; }
     case "formCat": S.formCat=b.dataset.k; render(); break;
+    case "vsWeek": S.vsWeek=Number(b.dataset.k)||0; render(); break;
+    case "vsOpen": { const sc=S.schedules[b.dataset.id]; if(!sc) break; S.view="week"; S.selSchedule=sc.id;
+      S.schedTab=sc.date>=ymd(weekStart(2))||sc.date<ymd(weekStart(0))?"month":sc.date>=ymd(weekStart(1))?"next":"this";
+      if(S.schedTab==="month"){ S.calSel=sc.id; S.calMonth=sc.date.slice(0,7); } render(); break; }
+    case "vehAdd": { const n=$("#vehNew").value.trim(); if(!n) return toast("Type the vehicle's name.");
+      vehicles().push({id:"v"+uid(),name:n,notes:"",active:true}); Store.saveConfig(S.config); render(); toast("Vehicle added."); break; }
+    case "vehActive": { const v=vehicleById(b.dataset.id); if(!v) break; v.active=v.active===false; Store.saveConfig(S.config); render(); toast(v.active?"Back in the pick lists.":"Retired. It stays on past routes."); break; }
+    case "vsBook": { const date=$("#bkDate").value, what=$("#bkWhat").value.trim();
+      if(!date||!what) return toast("Enter the date and what it's for.");
+      await Store.saveBooking({date,what,vehicleId:$("#bkVehicle").value,driverId:$("#bkDriver").value,from:$("#bkFrom").value,to:$("#bkTo").value,cancelled:false,createdAt:new Date().toISOString()});
+      toast("Added."); break; }
+    case "vsCancel": { const bk=S.bookings[b.dataset.id]; if(!bk) break;
+      if(!confirm(`Cancel "${bk.what}" on ${fmtDate(bk.date)}? It's kept on record, just hidden.`)) break;
+      await Store.saveBooking({id:bk.id,cancelled:true}); toast("Cancelled."); break; }
+    case "vsEmail": openVehicleEmail(); break;
+    case "vmCancel": $("#vsMail")?.remove(); break;
+    case "vmCopy": { const t=$("#vmBody").value; try{ await navigator.clipboard.writeText(t); toast("Copied. Paste it into any email."); }catch(e){ $("#vmBody").select(); toast("Press Ctrl+C to copy."); } break; }
+    case "vmSend": { const to=$("#vmTo").value.trim(), body=$("#vmBody").value, subj="Vehicle schedule: "+vsWeekLabel().split(" · ")[1];
+      if(to!==(S.config.settings.vehicleEmailTo||"")){ S.config.settings.vehicleEmailTo=to; Store.saveConfig(S.config); }
+      const e=encodeURIComponent; let url;
+      if(b.dataset.k==="gmail") url=`https://mail.google.com/mail/?view=cm&fs=1&to=${e(to)}&su=${e(subj)}&body=${e(body)}`;
+      else if(b.dataset.k==="outlook") url=`https://outlook.office.com/mail/deeplink/compose?to=${e(to)}&subject=${e(subj)}&body=${e(body)}`;
+      else url=`mailto:${to.split(",").map(x=>x.trim()).filter(Boolean).join(",")}?subject=${e(subj)}&body=${e(body)}`;
+      if(b.dataset.k==="app") location.href=url; else window.open(url,"_blank");
+      break; }
     case "addForm": { const title=$("#fmTitle").value.trim(), file=$("#fmFile").files[0];
       if(!title) return toast("Give the form a title.");
       if(!file) return toast("Choose the file first.");
@@ -1943,6 +2083,8 @@ document.addEventListener("change",async e=>{
       Store.saveConfig(cfg); if(f!=="locName"){ Calc.failed={}; recalcAll(); } break; }
     case "mapsKey": st.mapsKey=el.value.trim(); Calc.failed={}; Store.saveConfig(cfg); render(); toast("Key saved."); recalcAll(); break;
     case "schDriver": tgt.obj.driverId=el.value; tgt.save(); render(); break;
+    case "schVehicle": tgt.obj.vehicleId=el.value; tgt.save(); render(); break;
+    case "tplVehicle": tgt.obj.vehicleId=el.value; Store.saveConfig(cfg); render(); break;
     case "ooName": tgt.obj.name=el.value.trim()||"One-off pickup"; tgt.save(); render(); break;
     case "ooDate": if(!el.value) return; tgt.obj.date=el.value; tgt.obj.title=scheduleTitle(el.value); tgt.save();
       if(isPast(tgt.obj)){ toast("Moved to History (past week)."); S.selSchedule=null; } render(); break;
@@ -1974,6 +2116,10 @@ document.addEventListener("change",async e=>{
       if(f==="exDocUntil"){ const k=norm(el.dataset.name); ex.docs[k]={...(ex.docs[k]||{}), until:el.value||""}; }
       S.profiles[id]={...profileOf(id), exempt:ex};
       Store.saveProfile(id,{exempt:ex}); toast("Saved."); render(); break; }
+    case "vsRoute": { const sc=S.schedules[el.dataset.id]; if(!sc) break; sc.vehicleId=el.value; Store.saveSchedule(sc,S.schedules); render(); break; }
+    case "vsBooking": await Store.saveBooking({id:el.dataset.id,vehicleId:el.value}); break;
+    case "vehName": { const v=vehicleById(el.dataset.id); if(v&&el.value.trim()){ v.name=el.value.trim(); Store.saveConfig(cfg); render(); } break; }
+    case "vehNotes": { const v=vehicleById(el.dataset.id); if(v){ v.notes=el.value.trim(); Store.saveConfig(cfg); } break; }
     case "formDrivers": await Store.updateForm(el.dataset.id,{forDrivers:el.checked}); toast(el.checked?"Drivers can see it.":"Office only now."); break;
     case "formQ": S.formQ=el.value; render(); break;
     case "officeAccess": { const on=el.checked;

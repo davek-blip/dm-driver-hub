@@ -1722,33 +1722,122 @@ function viewVehicles(){
     +section("tpl","Recurring delivery templates",dt.length,tplRows)
     +section("veh","Vehicles",vs.filter(v=>v.active!==false).length,vehBody);
 }
-function vehicleScheduleText(){
-  const lines=[`Dutch Meadows deliveries and vehicle schedule`, vsWeekLabel().replace(" · ",", "), ""];
+/* ---------- Vehicle schedule email and branded PDF (on demand only) ---------- */
+function vsPick(){ const st=S.config.settings; return {pickups:st.vsPickups!==false, deliveries:st.vsDeliveries!==false}; }
+/* Rows for the chosen week: route, driver, vehicle, departure time */
+function vsRows(pick){
+  const out=[];
   vsDates().forEach(date=>{
-    const day=vehicleDay(date); if(!day.length) return;
-    lines.push(scheduleTitle(date));
-    day.forEach(it=>{ const t=it.from?` (${fmt12(it.from)}${it.to?" to "+fmt12(it.to):""})`:"";
-      const kind=it.kind==="booking"||it.kind==="dplanned"?"Delivery":"Pickup";
-      lines.push(`  ${vehicleById(it.vehicleId)?.name||"No vehicle"}: ${kind}, ${it.what}, ${driverById(it.driverId)?.name||"no driver"}${t}${it.kind==="planned"||it.kind==="dplanned"?" [planned]":""}`); });
-    lines.push("");
+    const items=vehicleDay(date).filter(it=>{ const del=it.kind==="booking"||it.kind==="dplanned"; return del?pick.deliveries:pick.pickups; });
+    if(!items.length) return;
+    out.push({date, rows:items.map(it=>({
+      type:it.kind==="booking"||it.kind==="dplanned"?"Delivery":"Pickup",
+      route:it.what+(it.kind==="planned"||it.kind==="dplanned"?" (planned)":""),
+      driver:driverById(it.driverId)?.name||"Unassigned",
+      vehicle:vehicleById(it.vehicleId)?.name||"No vehicle",
+      departs:it.from?fmt12(it.from):""}))});
   });
-  if(lines.length===3) lines.push("Nothing scheduled.");
+  return out;
+}
+function vsWhat(pick){ return pick.pickups&&pick.deliveries?"Pickups and deliveries":pick.deliveries?"Deliveries":"Pickups"; }
+function vsEmailText(pick){
+  const days=vsRows(pick), both=pick.pickups&&pick.deliveries;
+  const lines=[`${vsWhat(pick)}, ${vsWeekLabel().split(" · ")[1]}`,"The full schedule is in the attached PDF.",""];
+  days.forEach(d=>{ lines.push(scheduleTitle(d.date));
+    d.rows.forEach(r=>lines.push(`  ${r.departs||"No time"}  ${both?r.type+": ":""}${r.route}, ${r.driver}, ${r.vehicle}`)); lines.push(""); });
+  if(!days.length) lines.push("Nothing scheduled.");
   return lines.join("\n");
 }
+let pdfLibs=null;
+function loadPdfLibs(){
+  if(window.jspdf&&window.jspdf.jsPDF&&window.jspdf.jsPDF.API.autoTable) return Promise.resolve();
+  if(pdfLibs) return pdfLibs;
+  const add=src=>new Promise((res,rej)=>{ const s=document.createElement("script"); s.src=src; s.onload=res; s.onerror=()=>rej(new Error("Couldn't load the PDF maker. Check the internet connection.")); document.head.appendChild(s); });
+  pdfLibs=add("https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js")
+    .then(()=>add("https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"))
+    .catch(e=>{ pdfLibs=null; throw e; });
+  return pdfLibs;
+}
+async function buildVehiclePdf(pick){
+  await loadPdfLibs();
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF({unit:"pt",format:"letter"});
+  const W=doc.internal.pageSize.getWidth(), H=doc.internal.pageSize.getHeight(), M=40;
+  const RED=[143,41,58], INK=[38,34,32], MUTED=[120,112,108], SOFT=[246,233,235], LINE=[226,220,216];
+  const week=vsWeekLabel().split(" · ")[1], title=`${vsWhat(pick)} schedule`;
+  const header=()=>{
+    doc.setFillColor(...RED); doc.rect(0,0,W,86,"F");
+    let x=M; const logo=S.config.settings.pdfLogo;
+    if(logo){ try{ const p=doc.getImageProperties(logo); const h=54, w=Math.min(160,h*p.width/p.height); doc.addImage(logo,p.fileType||"PNG",M,16,w,h); x=M+w+16; }catch(e){} }
+    else { doc.setDrawColor(255,255,255); doc.setLineWidth(1.5); doc.roundedRect(M,18,50,50,6,6,"S"); doc.setTextColor(255,255,255); doc.setFont("times","bold"); doc.setFontSize(24); doc.text("DM",M+25,51,{align:"center"}); x=M+66; }
+    doc.setTextColor(255,255,255); doc.setFont("times","bold"); doc.setFontSize(22); doc.text("Dutch Meadows Farm",x,44);
+    doc.setFont("helvetica","normal"); doc.setFontSize(11); doc.text(`${title}  ·  ${week}`,x,64);
+  };
+  const footer=()=>{
+    const n=doc.internal.getNumberOfPages();
+    for(let i=1;i<=n;i++){ doc.setPage(i);
+      doc.setDrawColor(...LINE); doc.setLineWidth(0.5); doc.line(M,H-36,W-M,H-36);
+      doc.setFont("helvetica","normal"); doc.setFontSize(8.5); doc.setTextColor(...MUTED);
+      doc.text("Dutch Meadows Farm  ·  694 Country Lane, Paradise, PA 17562",M,H-22);
+      doc.text(`Printed ${fmtDate(todayYmd())}  ·  Page ${i} of ${n}`,W-M,H-22,{align:"right"}); }
+  };
+  header();
+  const days=vsRows(pick), both=pick.pickups&&pick.deliveries;
+  let y=112;
+  if(!days.length){ doc.setTextColor(...MUTED); doc.setFont("helvetica","normal"); doc.setFontSize(12); doc.text("Nothing scheduled this week.",M,y); }
+  days.forEach(d=>{
+    if(y>H-140){ doc.addPage(); header(); y=112; }
+    doc.setTextColor(...RED); doc.setFont("helvetica","bold"); doc.setFontSize(13);
+    const dt=parseYmd(d.date); doc.text(dt.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric"}),M,y);
+    doc.autoTable({
+      startY:y+8, margin:{left:M,right:M,top:108,bottom:50},
+      head:[["Departs","Route","Driver","Vehicle"]],
+      body:d.rows.map(r=>[r.departs||"",(both?r.type+": ":"")+r.route,r.driver,r.vehicle]),
+      theme:"plain",
+      styles:{font:"helvetica",fontSize:10.5,textColor:INK,cellPadding:{top:6,bottom:6,left:8,right:8},lineColor:LINE,lineWidth:{bottom:0.5}},
+      headStyles:{fillColor:SOFT,textColor:RED,fontStyle:"bold",fontSize:9},
+      columnStyles:{0:{cellWidth:72,fontStyle:"bold"},2:{cellWidth:120},3:{cellWidth:130}},
+      didDrawPage:data=>{ if(data.pageNumber>1&&data.cursor&&data.settings.startY!==data.cursor.y) header(); }
+    });
+    y=doc.lastAutoTable.finalY+26;
+  });
+  footer();
+  return doc;
+}
+function vsPdfName(pick){ return `Dutch-Meadows-${vsWhat(pick).replace(/ /g,"-")}-${vsDates()[0]}.pdf`; }
 function openVehicleEmail(){
-  const to=(S.config.settings.vehicleEmailTo||"");
+  const to=(S.config.settings.vehicleEmailTo||""), pick=vsPick();
   const box=document.createElement("div"); box.className="modal-bg"; box.id="vsMail";
-  box.innerHTML=`<div class="modal" style="max-width:640px"><h3>Email the deliveries schedule</h3>
+  box.innerHTML=`<div class="modal" style="max-width:560px"><h3>Email the schedule</h3>
+    <p class="muted" style="margin-top:0">${esc(vsWeekLabel())}</p>
+    <div class="row" style="gap:18px;margin-bottom:12px"><b>Include:</b>
+      <label class="row" style="gap:6px"><input type="checkbox" id="vmPick" ${pick.pickups?"checked":""} style="width:18px;height:18px"> Pickups</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="vmDel" ${pick.deliveries?"checked":""} style="width:18px;height:18px"> Deliveries</label></div>
     <label class="f"><span>Send to (separate addresses with commas)</span><input type="text" id="vmTo" value="${esc(to)}" placeholder="e.g. office@dutchmeadowsfarm.com"></label>
-    <label class="f"><span>Message</span><textarea id="vmBody" rows="12" style="width:100%;font:13px/1.4 ui-monospace,Consolas,monospace;padding:8px;border:1px solid var(--line);border-radius:8px">${esc(vehicleScheduleText())}</textarea></label>
-    <p class="muted" style="font-size:13px;margin:0 0 10px">Opens a new email with this filled in, ready for you to send. Nothing is ever sent automatically.</p>
+    <p class="muted" style="font-size:13px;margin:4px 0 12px">The PDF lists each route with its driver, vehicle and departure time, under the Dutch Meadows header${S.config.settings.pdfLogo?" with your logo":""}. Pick how to send: the PDF downloads and a new email opens with the same list in it; attach the PDF from your Downloads folder and send. Nothing is ever sent automatically.</p>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" data-act="vmCancel">Close</button><div class="spacer"></div>
-      <button class="btn" data-act="vmCopy">Copy text</button>
+      <button class="btn" data-act="vmPdf">Download PDF only</button>
       <button class="btn" data-act="vmSend" data-k="outlook">Outlook</button>
       <button class="btn" data-act="vmSend" data-k="gmail">Gmail</button>
-      <button class="btn primary" data-act="vmSend" data-k="app">Email app</button></div></div>`;
+      <button class="btn primary" data-act="vmSend" data-k="app">Email app</button></div>
+    <p class="muted" style="font-size:12px;margin:12px 0 0">${S.config.settings.pdfLogo?`Logo on file. <a href="#" data-act="vmLogo">Change logo</a> · <a href="#" data-act="vmLogoOff">Use the plain DM mark</a>`:`<a href="#" data-act="vmLogo">Add your logo to the PDF</a> (PNG or JPG)`}</p></div>`;
   box.addEventListener("click",e=>{ if(e.target===box) box.remove(); });
+  box.addEventListener("change",e=>{ if(e.target.id==="vmPick"||e.target.id==="vmDel"){ S.config.settings.vsPickups=$("#vmPick").checked; S.config.settings.vsDeliveries=$("#vmDel").checked; Store.saveConfig(S.config); } });
   document.body.appendChild(box);
+}
+async function vmMakePdf(){
+  const pick={pickups:$("#vmPick").checked, deliveries:$("#vmDel").checked};
+  if(!pick.pickups&&!pick.deliveries){ toast("Check Pickups, Deliveries or both."); return null; }
+  toast("Making the PDF…",15000);
+  const doc=await buildVehiclePdf(pick); doc.save(vsPdfName(pick)); toast("PDF downloaded: "+vsPdfName(pick),6000);
+  return pick;
+}
+async function shrinkLogo(file){
+  const url=URL.createObjectURL(file);
+  try{ const img=await new Promise((res,rej)=>{ const i=new Image(); i.onload=()=>res(i); i.onerror=()=>rej(new Error("Couldn't read that image.")); i.src=url; });
+    const sc=Math.min(1,600/img.naturalWidth); const c=document.createElement("canvas"); c.width=Math.round(img.naturalWidth*sc); c.height=Math.round(img.naturalHeight*sc);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height); return c.toDataURL("image/png"); }
+  finally{ URL.revokeObjectURL(url); }
 }
 function missingTable(){
   const rows=[];
@@ -1941,15 +2030,21 @@ document.addEventListener("click",async e=>{
       await Store.saveBooking({id:bk.id,cancelled:true}); toast("Cancelled."); break; }
     case "vsEmail": openVehicleEmail(); break;
     case "vmCancel": $("#vsMail")?.remove(); break;
-    case "vmCopy": { const t=$("#vmBody").value; try{ await navigator.clipboard.writeText(t); toast("Copied. Paste it into any email."); }catch(e){ $("#vmBody").select(); toast("Press Ctrl+C to copy."); } break; }
-    case "vmSend": { const to=$("#vmTo").value.trim(), body=$("#vmBody").value, subj="Deliveries and vehicles: "+vsWeekLabel().split(" · ")[1];
+    case "vmPdf": try{ await vmMakePdf(); }catch(err){ toast(err.message,8000); } break;
+    case "vmSend": { const k=b.dataset.k, to=$("#vmTo").value.trim();
+      const w=k==="app"?null:window.open("","_blank");
+      let pick; try{ pick=await vmMakePdf(); }catch(err){ if(w) w.close(); toast(err.message,8000); break; }
+      if(!pick){ if(w) w.close(); break; }
       if(to!==(S.config.settings.vehicleEmailTo||"")){ S.config.settings.vehicleEmailTo=to; Store.saveConfig(S.config); }
-      const e=encodeURIComponent; let url;
-      if(b.dataset.k==="gmail") url=`https://mail.google.com/mail/?view=cm&fs=1&to=${e(to)}&su=${e(subj)}&body=${e(body)}`;
-      else if(b.dataset.k==="outlook") url=`https://outlook.office.com/mail/deeplink/compose?to=${e(to)}&subject=${e(subj)}&body=${e(body)}`;
+      const subj=`${vsWhat(pick)}: ${vsWeekLabel().split(" · ")[1]}`, body=vsEmailText(pick), e=encodeURIComponent; let url;
+      if(k==="gmail") url=`https://mail.google.com/mail/?view=cm&fs=1&to=${e(to)}&su=${e(subj)}&body=${e(body)}`;
+      else if(k==="outlook") url=`https://outlook.office.com/mail/deeplink/compose?to=${e(to)}&subject=${e(subj)}&body=${e(body)}`;
       else url=`mailto:${to.split(",").map(x=>x.trim()).filter(Boolean).join(",")}?subject=${e(subj)}&body=${e(body)}`;
-      if(b.dataset.k==="app") location.href=url; else window.open(url,"_blank");
+      if(w) w.location.href=url; else location.href=url;
       break; }
+    case "vmLogo": { e.preventDefault(); const file=await pickFile(); if(!file) break;
+      try{ S.config.settings.pdfLogo=await shrinkLogo(file); Store.saveConfig(S.config); $("#vsMail")?.remove(); openVehicleEmail(); toast("Logo saved for PDFs."); }catch(err){ toast(err.message,6000); } break; }
+    case "vmLogoOff": e.preventDefault(); S.config.settings.pdfLogo=""; Store.saveConfig(S.config); $("#vsMail")?.remove(); openVehicleEmail(); break;
     case "addForm": { const title=$("#fmTitle").value.trim(), file=$("#fmFile").files[0];
       if(!title) return toast("Give the form a title.");
       if(!file) return toast("Choose the file first.");
